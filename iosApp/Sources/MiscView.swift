@@ -491,8 +491,13 @@ struct MiscView: View {
     }
 
     private func navRow(_ title: String, systemImage: String) -> some View {
-        HStack {
-            Label(title, systemImage: systemImage)
+        HStack(spacing: 12) {
+            // 图标统一用强调色，跟「我的」「设置」里的入口行同一套观感
+            Image(systemName: systemImage)
+                .font(.system(size: 15, weight: .medium))
+                .foregroundColor(ShellColors.accent)
+                .frame(width: 26)
+            Text(title)
                 .foregroundColor(ShellColors.label(shell.isDark))
             Spacer()
             Image(systemName: "chevron.right")

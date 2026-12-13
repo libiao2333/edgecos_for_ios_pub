@@ -87,15 +87,19 @@ struct HomeView: View {
             }
 
             Section("概览") {
-                HStack {
-                    summaryCell("文件", payload?.summary?.fileCount)
-                    summaryCell("文件夹", payload?.summary?.folderCount)
+                // 2×2 用 Grid 排，内部不再插分隔线：
+                // 之前是两个 HStack + 一条 Divider 当成 List 的三行，各带分隔线，拼出错位的横竖线。
+                Grid(horizontalSpacing: 16, verticalSpacing: 14) {
+                    GridRow {
+                        summaryCell("文件", payload?.summary?.fileCount)
+                        summaryCell("文件夹", payload?.summary?.folderCount)
+                    }
+                    GridRow {
+                        summaryCell("最近", payload?.summary?.recentCount)
+                        summaryCell("分享", payload?.summary?.sharedCount)
+                    }
                 }
-                Divider().padding(.horizontal, 16)
-                HStack {
-                    summaryCell("最近", payload?.summary?.recentCount)
-                    summaryCell("分享", payload?.summary?.sharedCount)
-                }
+                .padding(.vertical, 4)
             }
         }
         .listStyle(.insetGrouped)

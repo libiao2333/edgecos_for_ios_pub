@@ -51,15 +51,28 @@ struct NativeTabBar: View {
             }
         }
         .padding(5)
-        .frame(height: 56)
-        .background(
-            RoundedRectangle(cornerRadius: 28, style: .continuous)
-                .fill(Material.ultraThinMaterial)
-        )
+        .frame(height: 54)
+        // 胶囊靠三层叠出来：毛玻璃底 → 顶部高光 → 白色描边，
+        // 再加一层投影，才看得出是「浮」在内容上面的，而不是贴在底部的横条。
+        .background {
+            ZStack {
+                Capsule(style: .continuous).fill(.ultraThinMaterial)
+                Capsule(style: .continuous).fill(
+                    LinearGradient(
+                        colors: isDark
+                            ? [Color.white.opacity(0.10), Color.white.opacity(0.02)]
+                            : [Color.white.opacity(0.55), Color.white.opacity(0.14)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+            }
+        }
         .overlay(
-            RoundedRectangle(cornerRadius: 28, style: .continuous)
-                .stroke(isDark ? Color.white.opacity(0.14) : Color.black.opacity(0.06), lineWidth: 1)
+            Capsule(style: .continuous)
+                .strokeBorder(isDark ? Color.white.opacity(0.16) : Color.white.opacity(0.70), lineWidth: 0.8)
         )
+        .shadow(color: Color.black.opacity(isDark ? 0.55 : 0.13), radius: 18, x: 0, y: 8)
         .animation(.spring(response: 0.38, dampingFraction: 0.86), value: selectedIndex)
     }
 
@@ -79,11 +92,17 @@ struct NativeTabBar: View {
                     .lineLimit(1)
             }
             .frame(maxWidth: .infinity)
-            .frame(height: 46)
+            .frame(height: 44)
             .background {
                 if selected {
-                    RoundedRectangle(cornerRadius: 22, style: .continuous)
-                        .fill(ShellColors.label(isDark).opacity(0.08))
+                    RoundedRectangle(cornerRadius: 20, style: .continuous)
+                        .fill(isDark ? Color.white.opacity(0.14) : Color.white)
+                        .shadow(
+                            color: Color.black.opacity(isDark ? 0.0 : 0.10),
+                            radius: 5,
+                            x: 0,
+                            y: 2
+                        )
                         .matchedGeometryEffect(id: "tabSelection", in: selection)
                 }
             }

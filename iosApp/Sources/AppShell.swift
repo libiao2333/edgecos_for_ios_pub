@@ -119,14 +119,7 @@ struct AppShell: View {
     @State private var showsFolderAlert = false
     @State private var folderName = ""
     @State private var showsLoginPrompt = false
-    /// 切页动画方向：手指左滑看下一页，新页面从右边进来。
-    @State private var tabTransitionEdge: Edge = .trailing
-
-    private var tabTransitionEdgeOpposite: Edge {
-        tabTransitionEdge == .trailing ? .leading : .trailing
-    }
-
-    private let tabBarHeight: CGFloat = 56
+    private let tabBarHeight: CGFloat = 54
     private let tabBarContentGap: CGFloat = 8
 
     /// Large Title 52 + 顶部留白 2；文件页再加面包屑 32。
@@ -285,23 +278,18 @@ struct AppShell: View {
             // Compose 那一层在这三个 Tab 上只留一个空 Box。
             // 顶部让出大标题（文件页还有面包屑），底部让出悬浮胶囊，物理上不遮挡。
             if shell.isMainRoute && shell.isLoggedIn && !shell.isRestoringSession {
-                // 用 safeAreaInset 而不是 padding：列表会把这块当成滚动区，
-                // 内容从导航栏底下穿过去，玻璃才有东西可以模糊。
-                nativeTabContent
-                    .id(shell.selectedTab)
-                    .transition(
-                        .asymmetric(
-                            insertion: .move(edge: tabTransitionEdge).combined(with: .opacity),
-                            removal: .move(edge: tabTransitionEdgeOpposite).combined(with: .opacity)
-                        )
-                    )
-                    .safeAreaInset(edge: .top, spacing: 0) {
-                        Color.clear.frame(height: headerHeight)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                    .padding(.bottom, listBottomInset(insets))
-                    .clipped()
-                    .simultaneousGesture(tabSwipeGesture)
+                // 四个 Tab 用分页 TabView 承载：左右滑动切页是系统手势，
+                // 自带跟手位移与回弹，比自己在 List 上挂 DragGesture 可靠
+                // （List 内部是 UIScrollView，外层手势基本抢不到横向拖动）。
+                TabView(selection: tabSelection) {
+                    HomeView(shell: shell).tag(0)
+                    FilesView(shell: shell).tag(1)
+                    TransferView(shell: shell).tag(2)
+                    ProfileView(shell: shell).tag(3)
+                }
+                .tabViewStyle(.page(indexDisplayMode: .never))
+                .padding(.top, headerHeight)
+                .padding(.bottom, listBottomInset(insets))
             }
 
             if shell.isMainRoute {
@@ -314,8 +302,6 @@ struct AppShell: View {
                 .ignoresSafeArea(.container, edges: .bottom)
             }
         }
-        // 放在 ZStack 上：切页的进出场动画需要由父级提供 transaction，挂在子视图上不生效。
-        .animation(.spring(response: 0.34, dampingFraction: 0.88), value: shell.selectedTab)
         .alert("需要登录", isPresented: $showsLoginPrompt) {
             Button("登录") { ShellBridge.shared.openLogin() }
             Button("取消", role: .cancel) {}
@@ -324,42 +310,19 @@ struct AppShell: View {
         }
     }
 
-    /// 主界面四个原生 Tab 的内容。
-    @ViewBuilder
-    private var nativeTabContent: some View {
-        switch shell.selectedTab {
-        case 0:
-            HomeView(shell: shell)
-        case 1:
-            FilesView(shell: shell)
-        case 2:
-            TransferView(shell: shell)
-        case 3:
-            ProfileView(shell: shell)
-        default:
-            EmptyView()
-        }
-    }
-
-    /// 左右滑动切 Tab。
-    ///
-    /// 用 `simultaneousGesture` 挂在内容上：纵向滚动交给列表，横向位移够大才切页，
-    /// 不会把列表的滚动手势抢掉。
-    private var tabSwipeGesture: some Gesture {
-        DragGesture(minimumDistance: 24, coordinateSpace: .local)
-            .onEnded { value in
-                let dx = value.translation.width
-                let dy = value.translation.height
-                guard abs(dx) > 60, abs(dx) > abs(dy) * 1.4 else { return }
-                let target = shell.selectedTab + (dx < 0 ? 1 : -1)
-                guard target >= 0, target <= 3, target != shell.selectedTab else { return }
-                if target != 0 && !shell.isLoggedIn {
+    /// 分页 TabView 的选择绑定：滑动与点 TabBar 都走这里，登录校验也在这里拦。
+    private var tabSelection: Binding<Int> {
+        Binding(
+            get: { shell.selectedTab },
+            set: { newValue in
+                guard newValue != shell.selectedTab else { return }
+                if newValue != 0 && !shell.isLoggedIn {
                     showsLoginPrompt = true
                     return
                 }
-                tabTransitionEdge = dx < 0 ? .trailing : .leading
-                ShellBridge.shared.selectTab(index: Int32(target))
+                ShellBridge.shared.selectTab(index: Int32(newValue))
             }
+        )
     }
 
     private var header: some View {
@@ -397,7 +360,7 @@ struct AppShell: View {
                 .transition(.scale(scale: 0.6).combined(with: .opacity))
             }
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 20)
         .padding(.bottom, barBottomInset(insets))
         .animation(.spring(response: 0.38, dampingFraction: 0.86), value: shell.selectedTab)
     }
@@ -545,39 +508,50 @@ struct NativeSettingsView: View {
 
             List {
                 Section("文件传输") {
-                row("预览线路偏好", systemImage: "star.fill", value: shell.previewLine) {
-                    ShellBridge.shared.cyclePreviewLine()
+                    row("预览线路偏好", systemImage: "star.fill", value: shell.previewLine) {
+                        ShellBridge.shared.cyclePreviewLine()
+                    }
+                    row("下载线路偏好", systemImage: "arrow.clockwise", value: shell.downloadLine) {
+                        ShellBridge.shared.cycleDownloadLine()
+                    }
                 }
-                row("下载线路偏好", systemImage: "arrow.clockwise", value: shell.downloadLine) {
-                    ShellBridge.shared.cycleDownloadLine()
-                }
-            }
 
-            Section("通知") {
-                row("通知权限", systemImage: "bell.fill", value: "跟随系统") {
-                    ShellBridge.shared.message(text: "请在系统设置中管理 EdgeCOS 的通知权限")
+                Section("通知") {
+                    row("通知权限", systemImage: "bell.fill", value: "跟随系统") {
+                        ShellBridge.shared.message(text: "请在系统设置中管理 EdgeCOS 的通知权限")
+                    }
                 }
-            }
 
-            Section("账号") {
-                row("修改密码", systemImage: "lock.fill") {
-                    ShellBridge.shared.message(text: "修改密码请在网页端完成")
+                Section("账号") {
+                    row("修改密码", systemImage: "lock.fill") {
+                        ShellBridge.shared.message(text: "修改密码请在网页端完成")
+                    }
+                    row("绑定邮箱", systemImage: "envelope.fill") {
+                        ShellBridge.shared.message(text: "绑定邮箱请在网页端完成")
+                    }
+                    row("实名认证", systemImage: "checkmark.seal.fill") {
+                        ShellBridge.shared.message(text: "实名认证请在网页端完成")
+                    }
                 }
-                row("绑定邮箱", systemImage: "envelope.fill") {
-                    ShellBridge.shared.message(text: "绑定邮箱请在网页端完成")
-                }
-                row("实名认证", systemImage: "checkmark.seal.fill") {
-                    ShellBridge.shared.message(text: "实名认证请在网页端完成")
-                }
-            }
 
-            Section("关于") {
-                row("关于", systemImage: "info.circle.fill") {
-                    ShellBridge.shared.openRoute(key: "about")
+                // 关于 / 开源致谢 / 用户协议 / 隐私政策：从「我的」整组搬过来，
+                // 归到设置页的「关于」分组里，文案和图标与「我的」的入口保持同一套。
+                Section("关于") {
+                    row("关于", systemImage: "info.circle.fill") {
+                        ShellBridge.shared.openRoute(key: "about")
+                    }
+                    row("开源致谢", systemImage: "heart.fill") {
+                        ShellBridge.shared.openRoute(key: "oss")
+                    }
+                    row("用户协议", systemImage: "doc.text.fill") {
+                        ShellBridge.shared.openRoute(key: "legal-agreement")
+                    }
+                    row("隐私政策", systemImage: "hand.raised.fill") {
+                        ShellBridge.shared.openRoute(key: "legal-privacy")
+                    }
                 }
-            }
 
-            Section {
+                Section {
                     Button("退出登录", role: .destructive) {
                         ShellBridge.shared.logout()
                     }
@@ -595,8 +569,12 @@ struct NativeSettingsView: View {
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
-            HStack {
-                Label(title, systemImage: systemImage)
+            HStack(spacing: 12) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundColor(ShellColors.accent)
+                    .frame(width: 26)
+                Text(title)
                     .foregroundColor(ShellColors.label(shell.isDark))
                 Spacer()
                 if let value = value {

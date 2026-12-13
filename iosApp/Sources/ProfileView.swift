@@ -43,61 +43,66 @@ struct ProfileView: View {
     var body: some View {
         List {
             Section("账户") {
-                HStack(spacing: 14) {
-                    Circle()
-                        .fill(ShellColors.accent.opacity(0.15))
-                        .frame(width: 56, height: 56)
-                        .overlay(
-                            Text(avatarLetter)
-                                .font(.system(size: 22, weight: .semibold))
-                                .foregroundColor(ShellColors.accent)
-                        )
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(payload?.user?.username ?? "—")
-                            .font(.system(size: 17, weight: .semibold))
-                        Text(payload?.user?.email ?? "未绑定邮箱")
-                            .font(.system(size: 12))
-                            .foregroundColor(.secondary)
-                        if payload?.user?.role == "admin" {
-                            Text("管理员")
-                                .font(.system(size: 11))
-                                .foregroundColor(ShellColors.accent)
-                        }
-                    }
-                }
-                .padding(.vertical, 4)
-
-                Divider()
-
-                if let me = payload?.me {
-                    VStack(alignment: .leading, spacing: 12) {
-                        HStack {
-                            Text(me.plan?.name ?? "")
-                                .font(.system(size: 16, weight: .semibold))
-                            Spacer()
-                            Text(expireText(me.expireTime))
+                // 整块必须是「一个」单元格：HStack + Divider + VStack 并列写在 Section 里，
+                // List 会把它们当成三四个独立行，各带一条分隔线，最后拼出错位的横竖线。
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(spacing: 14) {
+                        Circle()
+                            .fill(ShellColors.accent.opacity(0.15))
+                            .frame(width: 56, height: 56)
+                            .overlay(
+                                Text(avatarLetter)
+                                    .font(.system(size: 22, weight: .semibold))
+                                    .foregroundColor(ShellColors.accent)
+                            )
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack(spacing: 6) {
+                                Text(payload?.user?.username ?? "—")
+                                    .font(.system(size: 17, weight: .semibold))
+                                if payload?.user?.role == "admin" {
+                                    Text("管理员")
+                                        .font(.system(size: 11, weight: .medium))
+                                        .foregroundColor(ShellColors.accent)
+                                }
+                            }
+                            Text(payload?.user?.email ?? "未绑定邮箱")
                                 .font(.system(size: 12))
                                 .foregroundColor(.secondary)
                         }
-                        usageRow(label: "存储", used: me.used, total: me.quota, progress: storageRatio(me), color: ShellColors.accent)
-                        usageRow(label: "本月流量", used: me.monthlyTrafficUsed, total: me.trafficQuota, progress: trafficRatio(me), color: trafficColor(me))
+                        Spacer(minLength: 0)
                     }
-                    .padding(.vertical, 2)
-                } else {
-                    // 还没拿到 myPlan 时画两条骨架，不要放「加载中…」这种占位文案。
-                    VStack(alignment: .leading, spacing: 10) {
-                        RoundedRectangle(cornerRadius: 4, style: .continuous)
-                            .fill(Color.secondary.opacity(0.12))
-                            .frame(width: 90, height: 14)
-                        RoundedRectangle(cornerRadius: 3, style: .continuous)
-                            .fill(Color.secondary.opacity(0.12))
-                            .frame(height: 6)
-                        RoundedRectangle(cornerRadius: 3, style: .continuous)
-                            .fill(Color.secondary.opacity(0.12))
-                            .frame(height: 6)
+
+                    Divider()
+
+                    if let me = payload?.me {
+                        VStack(alignment: .leading, spacing: 12) {
+                            HStack {
+                                Text(me.plan?.name ?? "未订阅")
+                                    .font(.system(size: 16, weight: .semibold))
+                                Spacer()
+                                Text(expireText(me.expireTime))
+                                    .font(.system(size: 12))
+                                    .foregroundColor(.secondary)
+                            }
+                            usageRow(label: "存储", used: me.used, total: me.quota, progress: storageRatio(me), color: ShellColors.accent)
+                            usageRow(label: "本月流量", used: me.monthlyTrafficUsed, total: me.trafficQuota, progress: trafficRatio(me), color: trafficColor(me))
+                        }
+                    } else {
+                        // 还没拿到 myPlan 时画两条骨架，不要放「加载中…」这种占位文案。
+                        VStack(alignment: .leading, spacing: 10) {
+                            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                .fill(Color.secondary.opacity(0.12))
+                                .frame(width: 90, height: 14)
+                            RoundedRectangle(cornerRadius: 3, style: .continuous)
+                                .fill(Color.secondary.opacity(0.12))
+                                .frame(height: 6)
+                            RoundedRectangle(cornerRadius: 3, style: .continuous)
+                                .fill(Color.secondary.opacity(0.12))
+                                .frame(height: 6)
+                        }
                     }
-                    .padding(.vertical, 2)
                 }
+                .padding(.vertical, 2)
             }
 
             Section("资源管理") {
@@ -114,13 +119,6 @@ struct ProfileView: View {
 
             Section("设置") {
                 entryRow("设置", "gearshape", "settings")
-            }
-
-            Section {
-                entryRow("关于", "info.circle", "about")
-                entryRow("开源致谢", "heart", "oss")
-                entryRow("用户协议", "doc.text", "legal-agreement")
-                entryRow("隐私政策", "hand.raised", "legal-privacy")
             }
 
             if let error = payload?.error, !error.isEmpty {
