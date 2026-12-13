@@ -285,14 +285,25 @@ struct MiscView: View {
     private var aboutPage: some View {
         List {
             Section {
-                VStack(spacing: 10) {
-                    Image(systemName: "cloud.fill")
-                        .font(.system(size: 64))
-                        .foregroundColor(ShellColors.accent)
+                VStack(spacing: 12) {
+                    // 用真正的应用图标（欢迎页那张），不要再拿 SF Symbol 的云朵顶上去
+                    if let icon = UIImage(named: "AppIconBadge") {
+                        Image(uiImage: icon)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 88, height: 88)
+                            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                            .shadow(color: Color.black.opacity(0.12), radius: 10, x: 0, y: 5)
+                    } else {
+                        Image(systemName: "cloud.fill")
+                            .font(.system(size: 56))
+                            .foregroundColor(ShellColors.accent)
+                            .frame(width: 88, height: 88)
+                    }
                     Text("EdgeCOS").font(.system(size: 20, weight: .bold))
                 }
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 16)
+                .padding(.vertical, 14)
             }
 
             Section("更新") {
@@ -328,7 +339,7 @@ struct MiscView: View {
                 Button {
                     openWebsite()
                 } label: {
-                    navRow("访问官网", systemImage: "location.fill")
+                    navRow("访问官网", systemImage: "safari")
                 }
             }
         }
