@@ -35,9 +35,20 @@ struct HomeView: View {
         List {
             Section("最近文件") {
                 if let payload = payload, payload.loading, payload.recent.isEmpty {
-                    ProgressView()
+                    HStack {
+                        Spacer()
+                        ProgressView()
+                        Spacer()
+                    }
+                    .padding(.vertical, 24)
                 } else if (payload?.recent ?? []).isEmpty {
-                    Text("最近无文件").foregroundColor(.secondary)
+                    HStack {
+                        Spacer()
+                        Text("最近无文件")
+                            .font(.system(size: 15, weight: .medium))
+                        Spacer()
+                    }
+                    .padding(.vertical, 24)
                 } else {
                     ForEach(payload?.recent ?? []) { file in
                         Button {
@@ -50,10 +61,17 @@ struct HomeView: View {
                 }
             }
 
+            if let error = payload?.error, !error.isEmpty {
+                Section {
+                    Text(error).font(.system(size: 13)).foregroundColor(.red)
+                }
+            }
+
             Section("存储空间") {
                 if let quota = payload?.quota {
                     VStack(alignment: .leading, spacing: 8) {
                         ProgressView(value: usageRatio(quota))
+                            .tint(usageRatio(quota) >= 0.9 ? Color.red : ShellColors.accent)
                         HStack {
                             Text("已用 \(NativeFormatter.bytes(quota.used))")
                             Spacer()
@@ -71,15 +89,10 @@ struct HomeView: View {
                     summaryCell("文件", payload?.summary?.fileCount)
                     summaryCell("文件夹", payload?.summary?.folderCount)
                 }
+                Divider().padding(.horizontal, 16)
                 HStack {
                     summaryCell("最近", payload?.summary?.recentCount)
                     summaryCell("分享", payload?.summary?.sharedCount)
-                }
-            }
-
-            if let error = payload?.error, !error.isEmpty {
-                Section {
-                    Text(error).font(.system(size: 13)).foregroundColor(.red)
                 }
             }
         }
@@ -116,6 +129,9 @@ struct HomeView: View {
             if file.isShared {
                 Text("已分享").font(.system(size: 12)).foregroundColor(.secondary)
             }
+            Image(systemName: "chevron.right")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundColor(Color(UIColor.tertiaryLabel))
         }
     }
 

@@ -94,6 +94,12 @@ jobs:
           sleep 8
           xcrun simctl io "$UDID" screenshot iosApp/screenshots/route.png
 
+          # 关于页：确认次级页面也是原生组件，不再是 Compose 那套
+          xcrun simctl terminate "$UDID" com.edgecos.mobileapp || true
+          xcrun simctl launch "$UDID" com.edgecos.mobileapp -openRoute about
+          sleep 6
+          xcrun simctl io "$UDID" screenshot iosApp/screenshots/about.png
+
       - name: Upload simulator screenshot
         uses: actions/upload-artifact@v4
         with:

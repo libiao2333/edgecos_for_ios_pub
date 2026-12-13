@@ -3,13 +3,12 @@ import ComposeApp
 
 /// 我的页（tab 3）。
 ///
-/// 圆形头像账号卡 + 套餐存储用量 + 入口列表 + 退出登录。
-/// 入口全部走 Kotlin 路由（`openRoute`），这样侧滑返回与导航栈仍以 Kotlin 为准。
+/// 圆形头像账号卡 + 套餐存储/流量用量 + 入口列表。
+/// 入口全部走 Kotlin 路由（`openRoute`），侧滑返回与导航栈以 Kotlin 为准。
 struct ProfileView: View {
     @ObservedObject var shell: ShellModel
 
     @State private var payload: Payload?
-    @State private var showsLogout = false
 
     struct Payload: Decodable {
         let user: User?
@@ -20,6 +19,7 @@ struct ProfileView: View {
         struct User: Decodable {
             let username: String
             let email: String?
+            let role: String
         }
 
         struct Plan: Decodable {
@@ -27,6 +27,10 @@ struct ProfileView: View {
             let quota: String
             let used: String
             let expireTime: String?
+            let trafficQuota: String
+            let monthlyTrafficUsed: String
+            let trafficUsagePercent: Double
+            let trafficStatus: String
 
             struct PlanInfo: Decodable {
                 let name: String
@@ -36,7 +40,7 @@ struct ProfileView: View {
 
     var body: some View {
         List {
-            Section {
+            Section("账户") {
                 HStack(spacing: 14) {
                     Circle()
                         .fill(ShellColors.accent.opacity(0.15))
@@ -49,51 +53,62 @@ struct ProfileView: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(payload?.user?.username ?? "—")
                             .font(.system(size: 17, weight: .semibold))
-                        Text(payload?.me?.plan?.name ?? "未订阅套餐")
-                            .font(.system(size: 13))
+                        Text(payload?.user?.email ?? "未绑定邮箱")
+                            .font(.system(size: 12))
                             .foregroundColor(.secondary)
+                        if payload?.user?.role == "admin" {
+                            Text("管理员")
+                                .font(.system(size: 11))
+                                .foregroundColor(ShellColors.accent)
+                        }
                     }
                 }
                 .padding(.vertical, 4)
-            }
 
-            Section("存储空间") {
-                VStack(alignment: .leading, spacing: 8) {
-                    ProgressView(value: usageRatio)
-                    HStack {
-                        Text("已用 \(NativeFormatter.bytes(payload?.me?.used ?? ""))")
-                        Spacer()
-                        Text("共 \(NativeFormatter.bytes(payload?.me?.quota ?? ""))")
+                Divider()
+
+                if let me = payload?.me {
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack {
+                            Text(me.plan?.name ?? "")
+                                .font(.system(size: 16, weight: .semibold))
+                            Spacer()
+                            Text(expireText(me.expireTime))
+                                .font(.system(size: 12))
+                                .foregroundColor(.secondary)
+                        }
+                        usageRow(label: "存储", used: me.used, total: me.quota, progress: storageRatio(me), color: ShellColors.accent)
+                        usageRow(label: "本月流量", used: me.monthlyTrafficUsed, total: me.trafficQuota, progress: trafficRatio(me), color: trafficColor(me))
                     }
-                    .font(.system(size: 13))
-                    .foregroundColor(.secondary)
+                    .padding(.vertical, 2)
+                } else {
+                    Text("套餐信息加载中…")
+                        .font(.system(size: 13))
+                        .foregroundColor(.secondary)
                 }
-                .padding(.vertical, 2)
             }
 
-            Section {
-                entryRow("套餐", "creditcard", "plan")
-                entryRow("钱包", "wallet.pass", "wallet")
-                entryRow("订单", "list.bullet.rectangle", "orders")
-                entryRow("工单中心", "envelope", "work-order")
+            Section("资源管理") {
                 entryRow("分享管理", "square.and.arrow.up", "share-management")
+                entryRow("工单中心", "envelope", "work-order")
                 entryRow("公告通知", "megaphone", "announcements")
             }
 
-            Section {
+            Section("套餐与账单") {
+                entryRow("我的套餐", "creditcard", "plan")
+                entryRow("我的订单", "list.bullet.rectangle", "orders")
+                entryRow("钱包", "wallet.pass", "wallet")
+            }
+
+            Section("设置") {
                 entryRow("设置", "gearshape", "settings")
+            }
+
+            Section {
                 entryRow("关于", "info.circle", "about")
                 entryRow("开源致谢", "heart", "oss")
                 entryRow("用户协议", "doc.text", "legal-agreement")
                 entryRow("隐私政策", "hand.raised", "legal-privacy")
-            }
-
-            Section {
-                Button(role: .destructive) {
-                    showsLogout = true
-                } label: {
-                    Text("退出登录").frame(maxWidth: .infinity, alignment: .center)
-                }
             }
 
             if let error = payload?.error, !error.isEmpty {
@@ -106,14 +121,6 @@ struct ProfileView: View {
         .scrollContentBackground(.hidden)
         .refreshable {
             ShellBridge.shared.refreshPlans()
-        }
-        .confirmationDialog("退出登录", isPresented: $showsLogout, titleVisibility: .visible) {
-            Button("退出登录", role: .destructive) {
-                ShellBridge.shared.logout()
-            }
-            Button("取消", role: .cancel) {}
-        } message: {
-            Text("退出后需要重新登录才能访问文件")
         }
         .onAppear {
             pull()
@@ -131,12 +138,42 @@ struct ProfileView: View {
         return name.isEmpty ? "?" : String(name.prefix(1)).uppercased()
     }
 
-    private var usageRatio: Double {
-        guard let me = payload?.me else { return 0 }
+    private func expireText(_ expireTime: String?) -> String {
+        guard let expireTime, !expireTime.isEmpty else { return "永久" }
+        return "到期 \(expireTime)"
+    }
+
+    private func storageRatio(_ me: Plan) -> Double {
         let total = Double(me.quota) ?? 0
         let used = Double(me.used) ?? 0
         guard total > 0 else { return 0 }
         return min(max(used / total, 0), 1)
+    }
+
+    private func trafficRatio(_ me: Plan) -> Double {
+        min(max(me.trafficUsagePercent / 100.0, 0), 1)
+    }
+
+    private func trafficColor(_ me: Plan) -> Color {
+        switch me.trafficStatus {
+        case "exhausted": return ShellColors.red
+        case "warning": return ShellColors.orange
+        default: return ShellColors.accent
+        }
+    }
+
+    private func usageRow(label: String, used: String, total: String, progress: Double, color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(label).font(.system(size: 13))
+                Spacer()
+                Text("\(NativeFormatter.bytes(used)) / \(NativeFormatter.bytes(total))")
+                    .font(.system(size: 12))
+                    .foregroundColor(.secondary)
+            }
+            ProgressView(value: progress)
+                .tint(color)
+        }
     }
 
     private func entryRow(_ title: String, _ icon: String, _ route: String) -> some View {

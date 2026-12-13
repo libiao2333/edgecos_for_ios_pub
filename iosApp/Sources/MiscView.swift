@@ -1,7 +1,8 @@
 import SwiftUI
+import UIKit
 import ComposeApp
 
-/// 「其余」次级页面：公告、工单中心、分享管理、关于、开源致谢、协议、文件预览。
+/// 「其余」次级页面：公告、工单中心、分享管理、文件预览、关于、开源致谢、协议。
 ///
 /// 一个视图按 route 分发，避免七个只有几十行的文件各自维护一套导航栏逻辑；
 /// 标题与返回按钮仍由系统导航栏（`AppShell.page(for:)`）提供。
@@ -40,6 +41,14 @@ struct MiscView: View {
             let category: String
             let status: String
             let createdAt: String
+            let workOrderReplies: [Reply]?
+
+            struct Reply: Decodable {}
+
+            enum CodingKeys: String, CodingKey {
+                case id, title, content, category, status, createdAt
+                case workOrderReplies = "WorkOrderReplies"
+            }
         }
     }
 
@@ -100,22 +109,23 @@ struct MiscView: View {
                             ShellBridge.shared.readAnnouncement(id: item.id)
                         } label: {
                             VStack(alignment: .leading, spacing: 4) {
-                                HStack(spacing: 6) {
+                                HStack(spacing: 8) {
                                     if !item.isRead {
-                                        Circle().fill(ShellColors.accent).frame(width: 7, height: 7)
+                                        RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                            .fill(Color(red: 255 / 255, green: 59 / 255, blue: 48 / 255))
+                                            .frame(width: 8, height: 8)
                                     }
                                     Text(item.title)
-                                        .font(.system(size: 15, weight: item.isRead ? .regular : .semibold))
+                                        .font(.system(size: 15, weight: .semibold))
                                         .foregroundColor(.primary)
-                                    Spacer()
                                 }
+                                Text(NativeFormatter.time(item.createdAt))
+                                    .font(.system(size: 11))
+                                    .foregroundColor(Color(UIColor.tertiaryLabel))
                                 Text(item.content)
                                     .font(.system(size: 13))
                                     .foregroundColor(.secondary)
                                     .lineLimit(2)
-                                Text(NativeFormatter.time(item.createdAt))
-                                    .font(.system(size: 11))
-                                    .foregroundColor(Color(UIColor.tertiaryLabel))
                             }
                             .padding(.vertical, 2)
                         }
@@ -148,15 +158,15 @@ struct MiscView: View {
                         VStack(alignment: .leading, spacing: 4) {
                             HStack {
                                 Text(item.title)
-                                    .font(.system(size: 15, weight: .medium))
+                                    .font(.system(size: 15, weight: .semibold))
                                 Spacer()
-                                Text(item.status)
-                                    .font(.system(size: 11))
-                                    .padding(.horizontal, 7)
-                                    .padding(.vertical, 3)
-                                    .background(Capsule().fill(Color.secondary.opacity(0.12)))
-                                    .foregroundColor(.secondary)
+                                Text(workOrderStatusLabel(item.status))
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundColor(Color(red: 255 / 255, green: 149 / 255, blue: 0))
                             }
+                            Text(workOrderCategoryLabel(item.category))
+                                .font(.system(size: 11))
+                                .foregroundColor(Color(UIColor.tertiaryLabel))
                             Text(item.content)
                                 .font(.system(size: 13))
                                 .foregroundColor(.secondary)
@@ -164,6 +174,11 @@ struct MiscView: View {
                             Text(NativeFormatter.time(item.createdAt))
                                 .font(.system(size: 11))
                                 .foregroundColor(Color(UIColor.tertiaryLabel))
+                            if let replies = item.workOrderReplies, !replies.isEmpty {
+                                Text("共 \(replies.count) 条回复")
+                                    .font(.system(size: 12))
+                                    .foregroundColor(ShellColors.accent)
+                            }
                         }
                         .padding(.vertical, 2)
                     }
@@ -192,14 +207,29 @@ struct MiscView: View {
                 Section {
                     ForEach(shares?.items ?? []) { file in
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(file.basename).font(.system(size: 15))
-                            Text(file.activeShare.map { "提取码 \($0.extractionCode ?? "无")" } ?? "")
-                                .font(.system(size: 12))
-                                .foregroundColor(.secondary)
-                            Button("取消分享", role: .destructive) {
-                                ShellBridge.shared.closeShareOn(id: file.id)
+                            HStack(spacing: 12) {
+                                Image(systemName: NativeFormatter.symbol(for: file.basename, isDirectory: file.isDirectory))
+                                    .font(.system(size: 20))
+                                    .frame(width: 28)
+                                    .foregroundColor(file.isDirectory ? ShellColors.accent : .secondary)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(file.basename)
+                                        .font(.system(size: 15, weight: .semibold))
+                                    Text(shareDetail(file))
+                                        .font(.system(size: 12))
+                                        .foregroundColor(.secondary)
+                                }
                             }
-                            .font(.system(size: 13))
+                            HStack {
+                                Spacer()
+                                Button("复制链接") {
+                                    copyShareLink(file)
+                                }
+                                Button("取消分享", role: .destructive) {
+                                    ShellBridge.shared.closeShareOn(id: file.id)
+                                }
+                                .font(.system(size: 13))
+                            }
                         }
                         .padding(.vertical, 2)
                     }
@@ -218,12 +248,16 @@ struct MiscView: View {
         List {
             if let file = preview?.file {
                 Section {
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .center, spacing: 12) {
+                        Image(systemName: NativeFormatter.symbol(for: file.basename, isDirectory: file.isDirectory))
+                            .font(.system(size: 24))
+                            .foregroundColor(file.isDirectory ? ShellColors.accent : .secondary)
                         Text(file.basename).font(.system(size: 17, weight: .semibold))
                         Text(file.isDirectory ? "文件夹" : NativeFormatter.bytes(file.size))
                             .font(.system(size: 12))
                             .foregroundColor(.secondary)
                     }
+                    .frame(maxWidth: .infinity)
                     .padding(.vertical, 4)
                 }
 
@@ -253,18 +287,48 @@ struct MiscView: View {
             Section {
                 VStack(spacing: 10) {
                     Image(systemName: "cloud.fill")
-                        .font(.system(size: 44))
+                        .font(.system(size: 64))
                         .foregroundColor(ShellColors.accent)
-                    Text("EdgeCOS").font(.system(size: 20, weight: .semibold))
+                    Text("EdgeCOS").font(.system(size: 20, weight: .bold))
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 16)
             }
+
+            Section("更新") {
+                Button {
+                    ShellBridge.shared.message(text: "当前已是最新版本")
+                } label: {
+                    navRow("检查更新", systemImage: "arrow.clockwise")
+                }
+            }
+
+            Section("法律与协议") {
+                Button {
+                    ShellBridge.shared.openRoute(key: "legal-agreement")
+                } label: {
+                    navRow("用户服务协议", systemImage: "info.circle")
+                }
+                Button {
+                    ShellBridge.shared.openRoute(key: "legal-privacy")
+                } label: {
+                    navRow("隐私政策", systemImage: "lock.fill")
+                }
+            }
+
+            Section("开源") {
+                Button {
+                    ShellBridge.shared.openRoute(key: "oss")
+                } label: {
+                    navRow("开源致谢", systemImage: "star.fill")
+                }
+            }
+
             Section {
                 Button {
-                    ShellBridge.shared.message(text: "访问 https://user.edgecos.com")
+                    openWebsite()
                 } label: {
-                    Text("官网")
+                    navRow("访问官网", systemImage: "location.fill")
                 }
             }
         }
@@ -274,10 +338,16 @@ struct MiscView: View {
 
     private var openSourcePage: some View {
         List {
-            Section("开源组件") {
-                Text("Kotlin Multiplatform").font(.system(size: 14))
-                Text("Ktor").font(.system(size: 14))
-                Text("Compose Multiplatform").font(.system(size: 14))
+            Section("开源项目") {
+                ForEach(ossItems) { item in
+                    HStack {
+                        Text(item.name).font(.system(size: 15))
+                        Spacer(minLength: 12)
+                        Text(item.license)
+                            .font(.system(size: 13))
+                            .foregroundColor(.secondary)
+                    }
+                }
             }
         }
         .listStyle(.insetGrouped)
@@ -286,11 +356,38 @@ struct MiscView: View {
 
     private var legalPage: some View {
         ScrollView {
-            Text(route == "legal-privacy" ? "隐私政策" : "用户协议")
-                .font(.system(size: 17, weight: .semibold))
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(16)
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach(legalParagraphs.indices, id: \.self) { index in
+                    let pair = legalParagraphs[index]
+                    Text(pair.heading)
+                        .font(.system(size: 15, weight: .semibold))
+                    Text(pair.body)
+                        .font(.system(size: 13))
+                        .foregroundColor(.secondary)
+                }
+            }
+            .padding(24)
         }
+    }
+
+    private var legalParagraphs: [(heading: String, body: String)] {
+        if route == "legal-privacy" {
+            return [
+                ("一、我们收集的信息", "为提供云存储服务，我们会收集账号信息（用户名、邮箱）、文件元数据（文件名、大小、修改时间）以及必要的设备与日志信息。"),
+                ("二、信息的使用", "收集的信息仅用于文件同步、空间统计、故障排查与安全防护，不会用于与服务无关的用途。"),
+                ("三、信息的存储与保护", "文件内容存储于 EdgeCOS 云端节点，传输过程使用 HTTPS 加密。我们采取访问控制与审计措施防止未授权访问。"),
+                ("四、信息的共享", "除法律法规要求或你主动创建分享链接外，我们不会向第三方提供你的文件内容。"),
+                ("五、你的权利", "你可以随时查看、修改、删除自己的文件，也可以注销账号。注销后相关数据将按法规要求处理。"),
+            ]
+        }
+        return [
+            ("一、服务内容", "EdgeCOS 提供边缘云存储、文件上传下载、分享与预览等服务。部分功能需登录后使用。"),
+            ("二、账号与安全", "你应妥善保管账号密码，不得将账号转借他人。因账号泄露造成的损失由使用者自行承担。"),
+            ("三、使用规范", "不得上传违法、侵权或恶意内容。我们有权对违规内容采取限制措施并保留追究责任的权利。"),
+            ("四、套餐与计费", "套餐、流量与存储配额以购买页面展示为准。虚拟商品一经使用，除服务故障外不支持退款。"),
+            ("五、服务变更与终止", "我们可能因业务调整变更或终止部分服务，重大变更将提前公告。"),
+            ("六、免责声明", "因不可抗力、网络故障或第三方原因导致的服务中断，我们将尽力恢复但不承担超出法定范围的赔偿责任。"),
+        ]
     }
 
     // MARK: - 公共
@@ -331,11 +428,65 @@ struct MiscView: View {
         }
     }
 
+    private func workOrderStatusLabel(_ raw: String) -> String {
+        switch raw {
+        case "open": return "处理中"
+        case "closed": return "已关闭"
+        case "pending": return "待处理"
+        default: return raw
+        }
+    }
+
+    private func workOrderCategoryLabel(_ raw: String) -> String {
+        switch raw {
+        case "file_download_cdn": return "CDN 下载"
+        case "upload": return "上传问题"
+        case "account": return "账号问题"
+        case "billing": return "计费问题"
+        case "other": return "其他"
+        default: return raw
+        }
+    }
+
+    private func shareDetail(_ file: BridgeFile) -> String {
+        guard let share = file.activeShare else { return "永久有效" }
+        if let code = share.extractionCode, !code.isEmpty {
+            return "提取码：\(code)"
+        }
+        return "永久有效"
+    }
+
+    private func copyShareLink(_ file: BridgeFile) {
+        guard let share = file.activeShare else { return }
+        var text = "https://user.edgecos.com/s/\(share.shareId)"
+        if let code = share.extractionCode, !code.isEmpty {
+            text += "\n提取码：\(code)"
+        }
+        UIPasteboard.general.string = text
+        ShellBridge.shared.message(text: "分享链接已复制")
+    }
+
+    private func openWebsite() {
+        guard let url = URL(string: "https://user.edgecos.com") else { return }
+        UIApplication.shared.open(url)
+    }
+
     private func infoRow(_ title: String, _ value: String) -> some View {
         HStack(alignment: .top) {
             Text(title).foregroundColor(.secondary).font(.system(size: 14))
             Spacer(minLength: 12)
             Text(value).font(.system(size: 14)).multilineTextAlignment(.trailing)
+        }
+    }
+
+    private func navRow(_ title: String, systemImage: String) -> some View {
+        HStack {
+            Label(title, systemImage: systemImage)
+                .foregroundColor(ShellColors.label(shell.isDark))
+            Spacer()
+            Image(systemName: "chevron.right")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundColor(Color(UIColor.tertiaryLabel))
         }
     }
 
@@ -348,3 +499,21 @@ struct MiscView: View {
         }
     }
 }
+
+/// 与 Compose `OpenSourceScreen` 逐项对齐的开源组件清单。
+private struct OssItem: Identifiable {
+    let id: String
+    let name: String
+    let license: String
+}
+
+private let ossItems: [OssItem] = [
+    OssItem(id: "Kotlin", name: "Kotlin", license: "JetBrains · Apache-2.0"),
+    OssItem(id: "Compose Multiplatform", name: "Compose Multiplatform", license: "JetBrains · Apache-2.0"),
+    OssItem(id: "Ktor", name: "Ktor", license: "JetBrains · Apache-2.0"),
+    OssItem(id: "kotlinx.serialization", name: "kotlinx.serialization", license: "JetBrains · Apache-2.0"),
+    OssItem(id: "kotlinx.coroutines", name: "kotlinx.coroutines", license: "JetBrains · Apache-2.0"),
+    OssItem(id: "OkHttp", name: "OkHttp", license: "Square · Apache-2.0"),
+]
+
+

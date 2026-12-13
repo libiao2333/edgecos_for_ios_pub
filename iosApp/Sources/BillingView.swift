@@ -31,6 +31,8 @@ struct BillingView: View {
             let used: String
             let trafficQuota: String
             let trafficUsed: String
+            let monthlyTrafficUsed: String
+            let trafficUsagePercent: Double
             let expireTime: String?
         }
     }
@@ -86,30 +88,27 @@ struct BillingView: View {
         List {
             Section("当前套餐") {
                 if let me = planPayload?.me {
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 12) {
                         HStack {
                             Text(me.plan?.name ?? "未订阅")
-                                .font(.system(size: 17, weight: .semibold))
+                                .font(.system(size: 16, weight: .semibold))
                             Spacer()
-                            if let expire = me.expireTime, !expire.isEmpty {
-                                Text("到期 \(NativeFormatter.time(expire))")
-                                    .font(.system(size: 12))
-                                    .foregroundColor(.secondary)
-                            }
-                        }
-                        ProgressView(value: ratio(used: me.used, total: me.quota))
-                        HStack {
-                            Text("已用 \(NativeFormatter.bytes(me.used))")
-                            Spacer()
-                            Text("共 \(NativeFormatter.bytes(me.quota))")
-                        }
-                        .font(.system(size: 13))
-                        .foregroundColor(.secondary)
-                        HStack {
-                            Text("流量 \(NativeFormatter.bytes(me.trafficUsed)) / \(NativeFormatter.bytes(me.trafficQuota))")
-                                .font(.system(size: 13))
+                            Text(expireText(me.expireTime))
+                                .font(.system(size: 12))
                                 .foregroundColor(.secondary)
                         }
+                        usageRow(
+                            label: "存储",
+                            used: me.used,
+                            total: me.quota,
+                            progress: ratio(used: me.used, total: me.quota)
+                        )
+                        usageRow(
+                            label: "本月流量",
+                            used: me.monthlyTrafficUsed,
+                            total: me.trafficQuota,
+                            progress: min(max(me.trafficUsagePercent / 100, 0), 1)
+                        )
                     }
                     .padding(.vertical, 4)
                 } else if planPayload?.loading == true {
@@ -260,7 +259,7 @@ struct BillingView: View {
     private func orderRow(_ order: OrdersPayload.OrderItem) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text(order.Plan?.name ?? "订单")
+                Text(order.Plan?.name ?? "套餐订单")
                     .font(.system(size: 15, weight: .medium))
                 Spacer()
                 Text(statusText(order.status))
@@ -270,22 +269,25 @@ struct BillingView: View {
                     .background(Capsule().fill(statusColor(order.status).opacity(0.14)))
                     .foregroundColor(statusColor(order.status))
             }
-            HStack {
-                Text("¥\(order.amount)").font(.system(size: 15, weight: .semibold))
-                Spacer()
-                Text(NativeFormatter.time(order.payTime ?? order.expireAt ?? ""))
+            Text("¥\(order.amount)")
+                .font(.system(size: 18, weight: .bold))
+            Text("订单号 \(order.tradeNo)")
+                .font(.system(size: 12))
+                .foregroundColor(.secondary)
+                .lineLimit(1)
+            if let payTime = order.payTime, !payTime.isEmpty {
+                Text("支付时间 \(NativeFormatter.time(payTime))")
                     .font(.system(size: 12))
                     .foregroundColor(.secondary)
             }
-            Text(order.tradeNo)
-                .font(.system(size: 11))
-                .foregroundColor(.secondary)
-                .lineLimit(1)
             if order.status == "pending" {
-                Button("取消订单", role: .destructive) {
-                    ShellBridge.shared.cancelOrderOn(tradeNo: order.tradeNo)
+                HStack {
+                    Spacer()
+                    Button("取消订单", role: .destructive) {
+                        ShellBridge.shared.cancelOrderOn(tradeNo: order.tradeNo)
+                    }
+                    .font(.system(size: 13))
                 }
-                .font(.system(size: 13))
             }
         }
         .padding(.vertical, 4)
@@ -306,7 +308,7 @@ struct BillingView: View {
         case "paid": return .green
         case "pending": return .orange
         case "cancelled": return .secondary
-        case "expired": return .red
+        case "expired": return .secondary
         default: return .secondary
         }
     }
@@ -338,6 +340,24 @@ struct BillingView: View {
         let u = Double(used) ?? 0
         guard t > 0 else { return 0 }
         return min(max(u / t, 0), 1)
+    }
+
+    private func usageRow(label: String, used: String, total: String, progress: Double) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(label).font(.system(size: 13))
+                Spacer()
+                Text("\(NativeFormatter.bytes(used)) / \(NativeFormatter.bytes(total))")
+                    .font(.system(size: 12))
+                    .foregroundColor(.secondary)
+            }
+            ProgressView(value: progress)
+        }
+    }
+
+    private func expireText(_ raw: String?) -> String {
+        guard let raw, !raw.isEmpty else { return "永久" }
+        return "到期 \(NativeFormatter.time(raw))"
     }
 
     @ViewBuilder

@@ -28,9 +28,13 @@ struct FilesView: View {
                     }
                     .padding(.vertical, 24)
                 }
-            } else if (payload?.items ?? []).isEmpty {
+            } else if let payload = payload, payload.items.isEmpty {
                 Section {
-                    emptyState
+                    if let error = payload.error, !error.isEmpty {
+                        Text(error).font(.system(size: 13)).foregroundColor(.red)
+                    } else {
+                        emptyState
+                    }
                 }
             } else {
                 Section {
@@ -77,11 +81,6 @@ struct FilesView: View {
                 }
             }
 
-            if let error = payload?.error, !error.isEmpty {
-                Section {
-                    Text(error).font(.system(size: 13)).foregroundColor(.red)
-                }
-            }
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
@@ -113,7 +112,8 @@ struct FilesView: View {
                 HStack(spacing: 4) {
                     Text(file.isDirectory ? "文件夹" : NativeFormatter.bytes(file.size))
                     Text("·")
-                    Text(NativeFormatter.time(file.lastmod))
+                    let timeText = NativeFormatter.time(file.lastmod)
+                    Text(timeText.isEmpty ? "—" : timeText)
                 }
                 .font(.system(size: 12))
                 .foregroundColor(.secondary)
@@ -146,8 +146,8 @@ struct FilesView: View {
             Image(systemName: "folder")
                 .font(.system(size: 36))
                 .foregroundColor(Color(UIColor.tertiaryLabel))
-            Text("这里还没有文件").font(.system(size: 15, weight: .medium))
-            Text("点右下角加号上传文件或新建文件夹")
+            Text("当前目录为空").font(.system(size: 15, weight: .medium))
+            Text("点击右下角 + 上传文件或新建文件夹")
                 .font(.system(size: 13))
                 .foregroundColor(.secondary)
         }

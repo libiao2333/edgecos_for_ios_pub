@@ -6,6 +6,8 @@ enum ShellColors {
     static let backgroundLight = Color(red: 242.0 / 255.0, green: 242.0 / 255.0, blue: 247.0 / 255.0)
     static let backgroundDark = Color.black
     static let accent = Color(red: 0.0, green: 122.0 / 255.0, blue: 1.0)
+    static let red = Color(red: 1.0, green: 59.0 / 255.0, blue: 48.0 / 255.0)
+    static let orange = Color(red: 1.0, green: 149.0 / 255.0, blue: 0.0)
 
     static func background(_ isDark: Bool) -> Color {
         isDark ? backgroundDark : backgroundLight
