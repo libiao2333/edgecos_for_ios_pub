@@ -1,0 +1,130 @@
+import SwiftUI
+import ComposeApp
+
+/// 首页（tab 0）。
+///
+/// 数据全部来自 `ShellBridge.homeJson()`：最近文件、存储用量、概览四项计数。
+/// 拉取式设计 —— 只在首次进入和 `shell.dataRevision` 变化时重新取，
+/// 不在这里触发网络请求，避免「刷新 → 版本号变 → 又刷新」的循环。
+struct HomeView: View {
+    @ObservedObject var shell: ShellModel
+
+    @State private var payload: Payload?
+
+    struct Payload: Decodable {
+        let summary: Summary?
+        let quota: Quota?
+        let recent: [BridgeFile]
+        let loading: Bool
+        let error: String?
+
+        struct Summary: Decodable {
+            let fileCount: Int64
+            let folderCount: Int64
+            let recentCount: Int64
+            let sharedCount: Int64
+        }
+
+        struct Quota: Decodable {
+            let quota: String
+            let used: String
+        }
+    }
+
+    var body: some View {
+        List {
+            Section("最近文件") {
+                if let payload = payload, payload.loading, payload.recent.isEmpty {
+                    ProgressView()
+                } else if (payload?.recent ?? []).isEmpty {
+                    Text("最近无文件").foregroundColor(.secondary)
+                } else {
+                    ForEach(payload?.recent ?? []) { file in
+                        Button {
+                            ShellBridge.shared.openFile(id: file.id)
+                        } label: {
+                            fileRow(file)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
+            Section("存储空间") {
+                if let quota = payload?.quota {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ProgressView(value: usageRatio(quota))
+                        HStack {
+                            Text("已用 \(NativeFormatter.bytes(quota.used))")
+                            Spacer()
+                            Text("共 \(NativeFormatter.bytes(quota.quota))")
+                        }
+                        .font(.system(size: 13))
+                    }
+                } else {
+                    Text("暂无数据").foregroundColor(.secondary)
+                }
+            }
+
+            Section("概览") {
+                HStack {
+                    summaryCell("文件", payload?.summary?.fileCount)
+                    summaryCell("文件夹", payload?.summary?.folderCount)
+                }
+                HStack {
+                    summaryCell("最近", payload?.summary?.recentCount)
+                    summaryCell("分享", payload?.summary?.sharedCount)
+                }
+            }
+
+            if let error = payload?.error, !error.isEmpty {
+                Section {
+                    Text(error).font(.system(size: 13)).foregroundColor(.red)
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .refreshable {
+            ShellBridge.shared.refreshHome()
+        }
+        .onAppear {
+            pull()
+            if payload == nil { ShellBridge.shared.refreshHome() }
+        }
+        .onChange(of: shell.dataRevision) { _ in pull() }
+    }
+
+    private func pull() {
+        payload = bridgeDecode(Payload.self, from: ShellBridge.shared.homeJson(), label: "home")
+    }
+
+    private func usageRatio(_ quota: Payload.Quota) -> Double {
+        let total = Double(quota.quota) ?? 0
+        let used = Double(quota.used) ?? 0
+        guard total > 0 else { return 0 }
+        return min(max(used / total, 0), 1)
+    }
+
+    private func fileRow(_ file: BridgeFile) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: NativeFormatter.symbol(for: file.basename, isDirectory: file.isDirectory))
+                .frame(width: 24)
+                .foregroundColor(ShellColors.accent)
+            Text(file.basename).lineLimit(1)
+            Spacer()
+            if file.isShared {
+                Text("已分享").font(.system(size: 12)).foregroundColor(.secondary)
+            }
+        }
+    }
+
+    private func summaryCell(_ title: String, _ value: Int64?) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(value.map { String($0) } ?? "—")
+                .font(.system(size: 22, weight: .bold))
+            Text(title).font(.system(size: 12)).foregroundColor(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}

@@ -26,6 +26,8 @@ final class ShellModel: ObservableObject {
     @Published var linePreference: String = "每次询问"
     @Published var showsNativeWelcome: Bool = false
     @Published var isRestoringSession: Bool = false
+    /// 列表数据版本号：Kotlin 侧任何数据变化都会让它变号，页面据此重新拉 JSON。
+    @Published var dataRevision: Int = 0
 
     /// NavigationStack 的路径：每一项是一个次级页面路由名。
     @Published var path: [String] = []
@@ -66,6 +68,7 @@ final class ShellModel: ObservableObject {
         linePreference = state.linePreference
         showsNativeWelcome = state.showsNativeWelcome
         isRestoringSession = state.isRestoringSession
+        dataRevision = Int(state.dataRevision)
 
         // 导航以 Kotlin 的 routeStack 为准，这里只跟着它的深浅对齐 path。
         // 只比较数量：用户正在侧滑返回时不要打断手势。
@@ -95,6 +98,18 @@ let shellRouteTitles: [String: String] = [
     "preview": "预览",
 ]
 
+/// 由 [MiscView] 统一承载的次级页面（公告 / 工单 / 分享管理 / 关于 / 致谢 / 协议 / 预览）。
+let nativeMiscRoutes: Set<String> = [
+    "announcements",
+    "work-order",
+    "share-management",
+    "about",
+    "oss",
+    "legal-agreement",
+    "legal-privacy",
+    "preview",
+]
+
 /// iOS 原生外壳：TabBar / Large Title / 面包屑 / FAB 与所有次级页面的导航栏
 /// 全部交给 SwiftUI 与系统导航栈，Compose 只负责页面内容。
 struct AppShell: View {
@@ -114,6 +129,15 @@ struct AppShell: View {
     /// 胶囊底边离屏幕底边的距离：比系统安全区再往下压 13pt，视觉上贴底。
     private func barBottomInset(_ insets: EdgeInsets) -> CGFloat {
         max(10, insets.bottom - 13)
+    }
+
+    /// 原生页面底部要预留的高度。
+    ///
+    /// 页面本身已经位于安全区内（ZStack 的下边界就是安全区底），而胶囊是压在安全区里的，
+    /// 所以这里要把「胶囊高度 + 贴底距离」减去已经存在的那段安全区，避免底部多出一条空白。
+    private func listBottomInset(_ insets: EdgeInsets) -> CGFloat {
+        let occupied = barBottomInset(insets) + tabBarHeight + tabBarContentGap
+        return max(0, occupied - insets.bottom)
     }
 
     /// 把外壳占用的高度回传给 Compose，由 Compose 自己在内容区留白。
@@ -249,6 +273,16 @@ struct AppShell: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
 
+            // 原生页面层：首页 / 文件 / 我的 三页由 SwiftUI 绘制，
+            // Compose 那一层在这三个 Tab 上只留一个空 Box。
+            // 顶部让出大标题（文件页还有面包屑），底部让出悬浮胶囊，物理上不遮挡。
+            if shell.isMainRoute && shell.isLoggedIn && !shell.isRestoringSession {
+                nativeTabContent
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .padding(.top, headerHeight)
+                    .padding(.bottom, listBottomInset(insets))
+            }
+
             if shell.isMainRoute {
                 header
                 VStack(spacing: 0) {
@@ -264,6 +298,23 @@ struct AppShell: View {
             Button("取消", role: .cancel) {}
         } message: {
             Text("登录后即可使用该功能")
+        }
+    }
+
+    /// 主界面三个原生 Tab 的内容。
+    ///
+    /// 传输页（tab 2）本轮仍是 Compose 绘制，这里返回 EmptyView，不占任何空间。
+    @ViewBuilder
+    private var nativeTabContent: some View {
+        switch shell.selectedTab {
+        case 0:
+            HomeView(shell: shell)
+        case 1:
+            FilesView(shell: shell)
+        case 3:
+            ProfileView(shell: shell)
+        default:
+            EmptyView()
         }
     }
 
@@ -316,6 +367,14 @@ struct AppShell: View {
                 NativeLoginView(shell: shell)
             } else if route == "settings" {
                 NativeSettingsView(shell: shell)
+            } else if route == "plan" {
+                BillingView(shell: shell, mode: .plans)
+            } else if route == "wallet" {
+                BillingView(shell: shell, mode: .wallet)
+            } else if route == "orders" {
+                BillingView(shell: shell, mode: .orders)
+            } else if nativeMiscRoutes.contains(route) {
+                MiscView(shell: shell, route: route)
             } else {
                 ComposePageView(route: route, isDark: shell.isDark)
             }
@@ -426,19 +485,22 @@ struct NativeSettingsView: View {
     @ObservedObject var shell: ShellModel
 
     var body: some View {
-        List {
-            Section("外观") {
-                Picker("外观", selection: Binding(
-                    get: { shell.isDark },
-                    set: { ShellBridge.shared.setDark(enabled: $0) }
-                )) {
-                    Text("浅色").tag(false)
-                    Text("深色").tag(true)
+        VStack(spacing: 0) {
+            // 外观：浮在页面上的分段胶囊，不套白色行底。
+            NativeSegmentedPill(
+                options: ["浅色", "深色"],
+                selectedIndex: shell.isDark ? 1 : 0,
+                isDark: shell.isDark,
+                onSelect: { index in
+                    ShellBridge.shared.setDark(enabled: index == 1)
                 }
-                .pickerStyle(.segmented)
-            }
+            )
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 4)
 
-            Section("文件传输") {
+            List {
+                Section("文件传输") {
                 row("预览线路偏好", systemImage: "star.fill", value: shell.linePreference) {
                     ShellBridge.shared.cycleLinePreference()
                 }
@@ -472,12 +534,14 @@ struct NativeSettingsView: View {
             }
 
             Section {
-                Button("退出登录", role: .destructive) {
-                    ShellBridge.shared.logout()
+                    Button("退出登录", role: .destructive) {
+                        ShellBridge.shared.logout()
+                    }
                 }
             }
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
         }
-        .listStyle(.insetGrouped)
     }
 
     private func row(

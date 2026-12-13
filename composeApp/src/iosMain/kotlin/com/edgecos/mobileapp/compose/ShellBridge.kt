@@ -2,6 +2,8 @@ package com.edgecos.mobileapp.compose
 
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.unit.dp
+import com.edgecos.mobileapp.shared.dto.FileNodeDto
+import com.edgecos.mobileapp.shared.snapshot.SnapshotCodec
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.flow.collect
@@ -56,6 +58,14 @@ data class ShellState(
     val showsNativeWelcome: Boolean,
     /** 冷启动正在恢复登录态，此刻不要显示欢迎页。 */
     val isRestoringSession: Boolean,
+    /**
+     * 列表数据的版本号。
+     *
+     * 原生页面是「拉取式」的：只在 onAppear 拉一次 JSON，换目录 / 上传 / 删除后就过期了。
+     * 这里把业务数据揉成一个滚动哈希，任何字段变化都会让它变号，Swift 侧
+     * `onChange(of: dataRevision)` 重新拉一次 JSON 即可。
+     */
+    val dataRevision: Int,
 )
 
 private const val SEGMENT_SEPARATOR = "\u0001"
@@ -214,7 +224,231 @@ object ShellBridge {
         ChromeInsets.listBottom.value = listBottom.dp
     }
 
+    // ---------- 原生页面的动作通道 ----------
+    //
+    // 原生模式下的文件列表是 SwiftUI 画的，Compose 的点击回调不会触发，
+    // 所以「进目录 / 打开文件 / 长按操作」必须由 Swift 主动调用。
+    // 参数用 id（FileNodeDto.id 是字符串），避免路径拼接歧义。
+
+    /** 进入文件夹（只对 directory 生效）。 */
+    fun openDirectory(id: String) {
+        val file = store.files.firstOrNull { it.id == id } ?: return
+        if (file.type != "directory") return
+        store.enterDirectory(file)
+    }
+
+    /** 打开文件预览页（首页「最近文件」与分享管理里的条目也能用）。 */
+    fun openFile(id: String) {
+        val file = findFile(id) ?: return
+        store.previewFile = file
+        store.open(Route.Preview)
+    }
+
+    /**
+     * 直接对某个文件执行操作，不经过系统 Action Sheet。
+     *
+     * 给 SwiftUI 的 `contextMenu` 用：contextMenu 本身就是一层系统菜单，
+     * 再弹一层 Action Sheet 会双菜单。kind 取值与 [fileAction] 一致。
+     */
+    fun fileActionOn(id: String, kind: String) {
+        val file = findFile(id) ?: return
+        when (kind) {
+            "open" -> {
+                store.previewFile = file
+                store.open(Route.Preview)
+            }
+            "share" -> store.shareFile(file)
+            "direct" -> store.directLink(file)
+            "download" -> store.download(file)
+            "delete" -> store.deleteFile(file)
+        }
+    }
+
+    /** 分享管理页：取消某条分享。 */
+    fun closeShareOn(id: String) {
+        val file = store.sharedFiles.firstOrNull { it.id == id } ?: return
+        store.closeShare(file)
+    }
+
+    /** 套餐页：选中套餐后由 SwiftUI 弹系统支付方式选择。 */
+    fun choosePlan(id: Long) {
+        store.purchaseTarget = store.plans.firstOrNull { it.id == id }
+    }
+
+    /** 订单页：取消待支付订单。 */
+    fun cancelOrderOn(tradeNo: String) {
+        val order = store.orders?.list?.firstOrNull { it.tradeNo == tradeNo } ?: return
+        store.cancelOrder(order)
+    }
+
+    /** 公告页：把一条公告标记为已读。 */
+    fun readAnnouncement(id: Long) = store.markAnnouncementRead(id)
+
+    /** 预览页：用直链打开当前文件。 */
+    fun previewDirectLink() {
+        store.previewFile?.let { store.directLink(it) }
+    }
+
+    /** 预览页：为当前文件创建分享。 */
+    fun previewShare() {
+        store.previewFile?.let { store.shareFile(it) }
+    }
+
+    // 原生页面的下拉刷新 / 首次进入触发；名字不能以 new 开头。
+    fun refreshHome() = store.refreshHome()
+
+    fun refreshPlans() = store.refreshPlans()
+
+    fun refreshOrders() = store.refreshOrders()
+
+    fun refreshAnnouncements() = store.refreshAnnouncements()
+
+    fun refreshWorkOrders() = store.refreshWorkOrders()
+
+    fun refreshShares() = store.refreshSharedFiles()
+
+    fun refreshFileList() = store.refreshFiles()
+
+    // ---------- JSON 快照（Swift 侧拉取列表数据） ----------
+
+    fun homeJson(): String = SnapshotCodec.home(
+        summary = store.summary,
+        quota = store.quota,
+        recent = store.recentFiles,
+        loading = store.isLoadingHome,
+        error = store.homeError,
+    )
+
+    fun filesJson(): String = SnapshotCodec.files(
+        items = store.files,
+        loading = store.isLoadingFiles,
+        error = store.filesError,
+    )
+
+    fun planJson(): String = SnapshotCodec.plan(
+        me = store.myPlan,
+        plans = store.plans,
+        loading = store.isLoadingBilling,
+        error = store.billingError,
+    )
+
+    fun ordersJson(): String = SnapshotCodec.orders(
+        items = store.orders?.list ?: emptyList(),
+        summary = store.orders?.summary,
+        loading = store.isLoadingBilling,
+        error = store.billingError,
+    )
+
+    fun announcementsJson(): String = SnapshotCodec.announcements(
+        items = store.announcements,
+        loading = store.isLoadingAnnouncements,
+        error = store.announcementsError,
+    )
+
+    fun workOrdersJson(): String = SnapshotCodec.workOrders(
+        items = store.workOrders,
+        loading = store.isLoadingWorkOrders,
+        error = store.workOrdersError,
+    )
+
+    fun sharesJson(): String = SnapshotCodec.shares(
+        items = store.sharedFiles,
+        loading = store.isLoadingShared,
+        error = store.sharedError,
+    )
+
+    fun profileJson(): String = SnapshotCodec.profile(
+        user = store.user,
+        me = store.myPlan,
+        loading = store.isLoadingBilling,
+        error = store.billingError,
+    )
+
+    fun previewJson(): String = SnapshotCodec.preview(store.previewFile)
+
+    /** 三个列表里的同一条文件都算（首页最近文件、文件页、分享管理各自持有副本）。 */
+    private fun findFile(id: String): FileNodeDto? =
+        store.files.firstOrNull { it.id == id }
+            ?: store.recentFiles.firstOrNull { it.id == id }
+            ?: store.sharedFiles.firstOrNull { it.id == id }
+            ?: store.previewFile?.takeIf { it.id == id }
+
     // ---------- 快照 ----------
+
+    /**
+     * 列表数据的版本号。
+     *
+     * 用滚动哈希而不是「改动点 +1」：AppStore 里的数据被十几个方法改（上传、删除、
+     * 分享、下单…），逐个补计数一定会漏；直接对数据本身取哈希则天然覆盖所有路径。
+     * 只参与哈希、不参与渲染，代价是每次快照多一次 O(n) 遍历（列表都很小）。
+     */
+    private fun revisionOf(): Int {
+        var hash = 17
+
+        fun mixInt(value: Int) {
+            hash = hash * 31 + value
+        }
+
+        fun mixText(value: String?) {
+            hash = hash * 31 + (value?.hashCode() ?: 0)
+        }
+
+        fun mixBool(value: Boolean) {
+            mixInt(if (value) 1 else 0)
+        }
+
+        fun mixFiles(items: List<FileNodeDto>) {
+            mixInt(items.size)
+            items.forEach { file ->
+                mixText(file.id)
+                mixText(file.basename)
+                mixText(file.lastmod)
+                mixText(file.activeShare?.shareId)
+            }
+        }
+
+        mixText(store.currentPath)
+        mixInt(store.pathHistory.size)
+        mixFiles(store.files)
+        mixFiles(store.recentFiles)
+        mixFiles(store.sharedFiles)
+        mixText(store.previewFile?.id)
+        mixText(store.quota?.used)
+        mixText(store.summary?.fileCount?.toString())
+        mixText(store.myPlan?.plan?.name)
+        mixText(store.myPlan?.used)
+        mixInt(store.plans.size)
+        mixInt(store.orders?.list?.size ?: -1)
+        store.orders?.list?.forEach {
+            mixText(it.tradeNo)
+            mixText(it.status)
+        }
+        mixInt(store.announcements.size)
+        store.announcements.forEach {
+            mixText(it.createdAt)
+            mixBool(it.isRead)
+        }
+        mixInt(store.workOrders.size)
+        store.workOrders.forEach {
+            mixText(it.status)
+            mixInt(it.WorkOrderReplies?.size ?: -1)
+        }
+        mixInt(store.transferTasks.size)
+        mixBool(store.isLoadingHome)
+        mixBool(store.isLoadingFiles)
+        mixBool(store.isLoadingBilling)
+        mixBool(store.isLoadingAnnouncements)
+        mixBool(store.isLoadingWorkOrders)
+        mixBool(store.isLoadingShared)
+        mixText(store.homeError)
+        mixText(store.filesError)
+        mixText(store.billingError)
+        mixText(store.announcementsError)
+        mixText(store.workOrdersError)
+        mixText(store.sharedError)
+        mixText(store.currentPath)
+        return hash
+    }
 
     private fun current(): ShellState {
         val tab = store.selectedTab
@@ -266,6 +500,7 @@ object ShellBridge {
             showsNativeWelcome = store.user == null && tab == 0 && store.route == Route.Main &&
                 !store.isRestoringSession,
             isRestoringSession = store.isRestoringSession,
+            dataRevision = revisionOf(),
         )
     }
 }

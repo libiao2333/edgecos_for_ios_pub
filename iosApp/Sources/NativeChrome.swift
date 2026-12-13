@@ -122,6 +122,67 @@ struct NativeFilesFab: View {
     }
 }
 
+/// 系统风格的分段胶囊：外层浅灰轨道 + 内层滑块，直接浮在页面背景上。
+///
+/// 刻意不放在 `List` 行里 —— 白色行底 + 分段条会套出「两层底」，
+/// 和系统「音乐」App 那种贴在大标题下的分段控件不是一回事。
+struct NativeSegmentedPill: View {
+    let options: [String]
+    let selectedIndex: Int
+    let isDark: Bool
+    let onSelect: (Int) -> Void
+
+    @Namespace private var pill
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(options.indices, id: \.self) { index in
+                let selected = index == selectedIndex
+                Button {
+                    guard index != selectedIndex else { return }
+                    UISelectionFeedbackGenerator().selectionChanged()
+                    onSelect(index)
+                } label: {
+                    Text(options[index])
+                        .font(.system(size: 15, weight: selected ? .semibold : .regular))
+                        .foregroundColor(selected ? ShellColors.label(isDark) : Color.secondary)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 34)
+                        .background {
+                            if selected {
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .fill(selectedFill)
+                                    .shadow(
+                                        color: Color.black.opacity(isDark ? 0.45 : 0.08),
+                                        radius: 3,
+                                        x: 0,
+                                        y: 1
+                                    )
+                                    .matchedGeometryEffect(id: "segmentPill", in: pill)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(4)
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(trackFill)
+        )
+        .animation(.spring(response: 0.32, dampingFraction: 0.86), value: selectedIndex)
+    }
+
+    private var trackFill: Color {
+        isDark ? Color.white.opacity(0.10) : Color.black.opacity(0.05)
+    }
+
+    private var selectedFill: Color {
+        isDark ? Color(red: 0.25, green: 0.25, blue: 0.27) : .white
+    }
+}
+
 /// iOS Large Title 导航栏 + 可选面包屑。
 struct NativeHeader: View {
     let title: String
