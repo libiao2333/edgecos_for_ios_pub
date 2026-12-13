@@ -10,6 +10,8 @@ struct FilesView: View {
     @ObservedObject var shell: ShellModel
 
     @State private var payload: Payload?
+    /// 首帧只触发一次网络刷新，之后靠 dataRevision 与下拉刷新。
+    @State private var didLoad = false
 
     struct Payload: Decodable {
         let items: [BridgeFile]
@@ -89,8 +91,12 @@ struct FilesView: View {
         }
         .onAppear {
             pull()
-            // 首次进入或刚从别的 Tab 切回来：列表为空就先拉一次（服务端不空的话下层会自己刷新）。
-            if payload == nil { ShellBridge.shared.refreshFileList() }
+            // 不要写成 `if payload == nil`：pull() 一定能把信封解出来，条件永远不成立，
+            // 首次进入就再也不会拉数据（我的页当初就卡在「套餐信息加载中」）。
+            if !didLoad {
+                didLoad = true
+                ShellBridge.shared.refreshFileList()
+            }
         }
         .onChange(of: shell.dataRevision) { _ in pull() }
     }

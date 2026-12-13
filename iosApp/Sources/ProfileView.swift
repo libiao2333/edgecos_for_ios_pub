@@ -9,6 +9,8 @@ struct ProfileView: View {
     @ObservedObject var shell: ShellModel
 
     @State private var payload: Payload?
+    /// 首帧只触发一次网络刷新，之后靠 dataRevision 与下拉刷新。
+    @State private var didLoad = false
 
     struct Payload: Decodable {
         let user: User?
@@ -82,9 +84,19 @@ struct ProfileView: View {
                     }
                     .padding(.vertical, 2)
                 } else {
-                    Text("套餐信息加载中…")
-                        .font(.system(size: 13))
-                        .foregroundColor(.secondary)
+                    // 还没拿到 myPlan 时画两条骨架，不要放「加载中…」这种占位文案。
+                    VStack(alignment: .leading, spacing: 10) {
+                        RoundedRectangle(cornerRadius: 4, style: .continuous)
+                            .fill(Color.secondary.opacity(0.12))
+                            .frame(width: 90, height: 14)
+                        RoundedRectangle(cornerRadius: 3, style: .continuous)
+                            .fill(Color.secondary.opacity(0.12))
+                            .frame(height: 6)
+                        RoundedRectangle(cornerRadius: 3, style: .continuous)
+                            .fill(Color.secondary.opacity(0.12))
+                            .frame(height: 6)
+                    }
+                    .padding(.vertical, 2)
                 }
             }
 
@@ -124,7 +136,12 @@ struct ProfileView: View {
         }
         .onAppear {
             pull()
-            if payload == nil { ShellBridge.shared.refreshPlans() }
+            // 不要写成 `if payload == nil`：pull() 一定能把信封解出来，条件永远不成立，
+            // 首次进入就再也不会拉数据（我的页当初就卡在「套餐信息加载中」）。
+            if !didLoad {
+                didLoad = true
+                ShellBridge.shared.refreshPlans()
+            }
         }
         .onChange(of: shell.dataRevision) { _ in pull() }
     }
@@ -143,18 +160,18 @@ struct ProfileView: View {
         return "到期 \(expireTime)"
     }
 
-    private func storageRatio(_ me: Plan) -> Double {
+    private func storageRatio(_ me: Payload.Plan) -> Double {
         let total = Double(me.quota) ?? 0
         let used = Double(me.used) ?? 0
         guard total > 0 else { return 0 }
         return min(max(used / total, 0), 1)
     }
 
-    private func trafficRatio(_ me: Plan) -> Double {
+    private func trafficRatio(_ me: Payload.Plan) -> Double {
         min(max(me.trafficUsagePercent / 100.0, 0), 1)
     }
 
-    private func trafficColor(_ me: Plan) -> Color {
+    private func trafficColor(_ me: Payload.Plan) -> Color {
         switch me.trafficStatus {
         case "exhausted": return ShellColors.red
         case "warning": return ShellColors.orange
