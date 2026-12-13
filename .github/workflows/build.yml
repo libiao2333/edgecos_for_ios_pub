@@ -29,14 +29,48 @@ jobs:
       - name: Make Gradle wrapper executable
         run: chmod +x gradlew
 
-      - name: Link ComposeApp framework for iOS
-        # --configure-on-demand 只配置目标模块，避免把 :data/:app 等 Android 模块拉进配置阶段。
-        # :composeApp 静态 framework 内含共享 UI + :shared + :domain 的 Kotlin 代码，
-        # Swift 壳只需链接 ComposeApp.framework。
-        run: ./gradlew :composeApp:linkDebugFrameworkIosSimulatorArm64 --configure-on-demand --stacktrace
+      # Kotlin/Native 工具链（~/.konan）每轮都要重新下载几百 MB。
+      # 两个 job 的 key 必须完全一致，后跑的那个才能 restore 到先跑的那个写下的缓存。
+      - name: Cache Kotlin/Native toolchain
+        uses: actions/cache@v4
+        with:
+          path: ~/.konan
+          key: konan-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
+          restore-keys: |
+            konan-${{ runner.os }}-
 
+      # 缓存已编好的 framework：hash 只覆盖 Kotlin 源码与版本目录，不含 Swift，
+      # 所以「只改 UI 的 Swift」这一轮会直接命中，整段跳过 Kotlin/Native 链接。
+      - name: Cache ComposeApp framework (simulator)
+        id: framework-cache-sim
+        uses: actions/cache@v4
+        with:
+          path: composeApp/build/bin/iosSimulatorArm64/debugFramework
+          key: framework-sim-${{ hashFiles('composeApp/src/**/*.kt', 'shared/src/**/*.kt', 'composeApp/build.gradle.kts', 'shared/build.gradle.kts', 'gradle/libs.versions.toml') }}
+
+      # --configure-on-demand 只配置目标模块，避免把 :data/:app 等 Android 模块拉进配置阶段。
+      # :composeApp 静态 framework 内含共享 UI + :shared + :domain 的 Kotlin 代码，
+      # Swift 壳只需链接 ComposeApp.framework。
+      - name: Link ComposeApp framework for iOS
+        if: steps.framework-cache-sim.outputs.cache-hit != 'true'
+        run: ./gradlew :composeApp:linkDebugFrameworkIosSimulatorArm64 --configure-on-demand --build-cache --stacktrace
+
+      # 不用 brew：brew install 每轮要 1-2 分钟，直接取官方二进制。
+      # zip 内的目录层级会随版本变，用 find 定位那个可执行文件，不要硬编码路径。
       - name: Install XcodeGen
-        run: brew install xcodegen
+        run: |
+          set -euo pipefail
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            curl -sL https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip -o /tmp/xcodegen.zip
+            unzip -q /tmp/xcodegen.zip -d /tmp/xcodegen
+            BIN="$(find /tmp/xcodegen -type f -name xcodegen -perm -111 | head -n 1)"
+            if [ -z "$BIN" ]; then
+              BIN="$(find /tmp/xcodegen -type f -name xcodegen | head -n 1)"
+            fi
+            test -n "$BIN" || { echo "::error::xcodegen binary not found in archive"; exit 1; }
+            sudo install -m 0755 "$BIN" /usr/local/bin/xcodegen
+          fi
+          xcodegen --version
 
       - name: Generate Xcode project
         run: xcodegen generate --spec iosApp/project.yml
@@ -139,12 +173,44 @@ jobs:
       - name: Make Gradle wrapper executable
         run: chmod +x gradlew
 
-      # 真机需要 iosArm64 切片（模拟器任务产出的 iosSimulatorArm64 无法在真机运行）
-      - name: Link ComposeApp framework for iOS device
-        run: ./gradlew :composeApp:linkDebugFrameworkIosArm64 --configure-on-demand --stacktrace
+      # Kotlin/Native 工具链（~/.konan）每轮都要重新下载几百 MB。
+      # 两个 job 的 key 必须完全一致，后跑的那个才能 restore 到先跑的那个写下的缓存。
+      - name: Cache Kotlin/Native toolchain
+        uses: actions/cache@v4
+        with:
+          path: ~/.konan
+          key: konan-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
+          restore-keys: |
+            konan-${{ runner.os }}-
 
+      # 真机需要 iosArm64 切片（模拟器任务产出的 iosSimulatorArm64 无法在真机运行）
+      - name: Cache ComposeApp framework (device)
+        id: framework-cache-dev
+        uses: actions/cache@v4
+        with:
+          path: composeApp/build/bin/iosArm64/debugFramework
+          key: framework-dev-${{ hashFiles('composeApp/src/**/*.kt', 'shared/src/**/*.kt', 'composeApp/build.gradle.kts', 'shared/build.gradle.kts', 'gradle/libs.versions.toml') }}
+
+      - name: Link ComposeApp framework for iOS device
+        if: steps.framework-cache-dev.outputs.cache-hit != 'true'
+        run: ./gradlew :composeApp:linkDebugFrameworkIosArm64 --configure-on-demand --build-cache --stacktrace
+
+      # 不用 brew：brew install 每轮要 1-2 分钟，直接取官方二进制。
+      # zip 内的目录层级会随版本变，用 find 定位那个可执行文件，不要硬编码路径。
       - name: Install XcodeGen
-        run: brew install xcodegen
+        run: |
+          set -euo pipefail
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            curl -sL https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip -o /tmp/xcodegen.zip
+            unzip -q /tmp/xcodegen.zip -d /tmp/xcodegen
+            BIN="$(find /tmp/xcodegen -type f -name xcodegen -perm -111 | head -n 1)"
+            if [ -z "$BIN" ]; then
+              BIN="$(find /tmp/xcodegen -type f -name xcodegen | head -n 1)"
+            fi
+            test -n "$BIN" || { echo "::error::xcodegen binary not found in archive"; exit 1; }
+            sudo install -m 0755 "$BIN" /usr/local/bin/xcodegen
+          fi
+          xcodegen --version
 
       - name: Generate Xcode project
         run: xcodegen generate --spec iosApp/project.yml
