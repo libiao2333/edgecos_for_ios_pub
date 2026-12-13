@@ -183,6 +183,29 @@ struct NativeSegmentedPill: View {
     }
 }
 
+/// 液态玻璃条底：超薄毛玻璃 + 顶部高光 + 底部发丝线。
+///
+/// 不用 iOS 26 的 `.glassEffect`（deploymentTarget 是 16，直接引用新 API 在旧 SDK 上编译不过），
+/// 用材质加高光模拟同一观感：内容从底下滑过去时能看到透光与模糊。
+struct GlassBarBackground: View {
+    let isDark: Bool
+
+    var body: some View {
+        ZStack {
+            Rectangle().fill(.ultraThinMaterial)
+            Rectangle().fill(
+                LinearGradient(
+                    colors: isDark
+                        ? [Color.white.opacity(0.09), Color.white.opacity(0.01)]
+                        : [Color.white.opacity(0.50), Color.white.opacity(0.10)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            )
+        }
+    }
+}
+
 /// iOS Large Title 导航栏 + 可选面包屑。
 struct NativeHeader: View {
     let title: String
@@ -217,7 +240,15 @@ struct NativeHeader: View {
         }
         .padding(.top, 2)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(ShellColors.background(isDark), ignoresSafeAreaEdges: .top)
+        .background {
+            GlassBarBackground(isDark: isDark)
+                .ignoresSafeArea(edges: .top)
+        }
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(Color.primary.opacity(0.07))
+                .frame(height: 0.5)
+        }
     }
 
     private var breadcrumbRow: some View {

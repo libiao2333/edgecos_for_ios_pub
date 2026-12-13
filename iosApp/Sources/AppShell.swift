@@ -23,7 +23,8 @@ final class ShellModel: ObservableObject {
     @Published var hasPurchaseTarget: Bool = false
     @Published var purchaseTitle: String = ""
     @Published var purchaseSubtitle: String = ""
-    @Published var linePreference: String = "每次询问"
+    @Published var previewLine: String = "每次询问"
+    @Published var downloadLine: String = "每次询问"
     @Published var showsNativeWelcome: Bool = false
     @Published var isRestoringSession: Bool = false
     /// 列表数据版本号：Kotlin 侧任何数据变化都会让它变号，页面据此重新拉 JSON。
@@ -65,7 +66,8 @@ final class ShellModel: ObservableObject {
         hasPurchaseTarget = state.hasPurchaseTarget
         purchaseTitle = state.purchaseTitle
         purchaseSubtitle = state.purchaseSubtitle
-        linePreference = state.linePreference
+        previewLine = state.previewLine
+        downloadLine = state.downloadLine
         showsNativeWelcome = state.showsNativeWelcome
         isRestoringSession = state.isRestoringSession
         dataRevision = Int(state.dataRevision)
@@ -117,6 +119,12 @@ struct AppShell: View {
     @State private var showsFolderAlert = false
     @State private var folderName = ""
     @State private var showsLoginPrompt = false
+    /// 切页动画方向：手指左滑看下一页，新页面从右边进来。
+    @State private var tabTransitionEdge: Edge = .trailing
+
+    private var tabTransitionEdgeOpposite: Edge {
+        tabTransitionEdge == .trailing ? .leading : .trailing
+    }
 
     private let tabBarHeight: CGFloat = 56
     private let tabBarContentGap: CGFloat = 8
@@ -277,10 +285,23 @@ struct AppShell: View {
             // Compose 那一层在这三个 Tab 上只留一个空 Box。
             // 顶部让出大标题（文件页还有面包屑），底部让出悬浮胶囊，物理上不遮挡。
             if shell.isMainRoute && shell.isLoggedIn && !shell.isRestoringSession {
+                // 用 safeAreaInset 而不是 padding：列表会把这块当成滚动区，
+                // 内容从导航栏底下穿过去，玻璃才有东西可以模糊。
                 nativeTabContent
+                    .id(shell.selectedTab)
+                    .transition(
+                        .asymmetric(
+                            insertion: .move(edge: tabTransitionEdge).combined(with: .opacity),
+                            removal: .move(edge: tabTransitionEdgeOpposite).combined(with: .opacity)
+                        )
+                    )
+                    .safeAreaInset(edge: .top, spacing: 0) {
+                        Color.clear.frame(height: headerHeight)
+                    }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                    .padding(.top, headerHeight)
                     .padding(.bottom, listBottomInset(insets))
+                    .clipped()
+                    .simultaneousGesture(tabSwipeGesture)
             }
 
             if shell.isMainRoute {
@@ -293,6 +314,8 @@ struct AppShell: View {
                 .ignoresSafeArea(.container, edges: .bottom)
             }
         }
+        // 放在 ZStack 上：切页的进出场动画需要由父级提供 transaction，挂在子视图上不生效。
+        .animation(.spring(response: 0.34, dampingFraction: 0.88), value: shell.selectedTab)
         .alert("需要登录", isPresented: $showsLoginPrompt) {
             Button("登录") { ShellBridge.shared.openLogin() }
             Button("取消", role: .cancel) {}
@@ -301,9 +324,7 @@ struct AppShell: View {
         }
     }
 
-    /// 主界面三个原生 Tab 的内容。
-    ///
-    /// 传输页（tab 2）本轮仍是 Compose 绘制，这里返回 EmptyView，不占任何空间。
+    /// 主界面四个原生 Tab 的内容。
     @ViewBuilder
     private var nativeTabContent: some View {
         switch shell.selectedTab {
@@ -311,11 +332,34 @@ struct AppShell: View {
             HomeView(shell: shell)
         case 1:
             FilesView(shell: shell)
+        case 2:
+            TransferView(shell: shell)
         case 3:
             ProfileView(shell: shell)
         default:
             EmptyView()
         }
+    }
+
+    /// 左右滑动切 Tab。
+    ///
+    /// 用 `simultaneousGesture` 挂在内容上：纵向滚动交给列表，横向位移够大才切页，
+    /// 不会把列表的滚动手势抢掉。
+    private var tabSwipeGesture: some Gesture {
+        DragGesture(minimumDistance: 24, coordinateSpace: .local)
+            .onEnded { value in
+                let dx = value.translation.width
+                let dy = value.translation.height
+                guard abs(dx) > 60, abs(dx) > abs(dy) * 1.4 else { return }
+                let target = shell.selectedTab + (dx < 0 ? 1 : -1)
+                guard target >= 0, target <= 3, target != shell.selectedTab else { return }
+                if target != 0 && !shell.isLoggedIn {
+                    showsLoginPrompt = true
+                    return
+                }
+                tabTransitionEdge = dx < 0 ? .trailing : .leading
+                ShellBridge.shared.selectTab(index: Int32(target))
+            }
     }
 
     private var header: some View {
@@ -501,11 +545,11 @@ struct NativeSettingsView: View {
 
             List {
                 Section("文件传输") {
-                row("预览线路偏好", systemImage: "star.fill", value: shell.linePreference) {
-                    ShellBridge.shared.cycleLinePreference()
+                row("预览线路偏好", systemImage: "star.fill", value: shell.previewLine) {
+                    ShellBridge.shared.cyclePreviewLine()
                 }
-                row("下载线路偏好", systemImage: "arrow.clockwise", value: shell.linePreference) {
-                    ShellBridge.shared.cycleLinePreference()
+                row("下载线路偏好", systemImage: "arrow.clockwise", value: shell.downloadLine) {
+                    ShellBridge.shared.cycleDownloadLine()
                 }
             }
 

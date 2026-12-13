@@ -4,6 +4,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.unit.dp
 import com.edgecos.mobileapp.shared.dto.FileNodeDto
 import com.edgecos.mobileapp.shared.snapshot.SnapshotCodec
+import com.edgecos.mobileapp.shared.snapshot.TransferItemSnapshot
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.flow.collect
@@ -52,8 +53,10 @@ data class ShellState(
     val purchaseTitle: String,
     /** 支付面板副标题。 */
     val purchaseSubtitle: String,
-    /** 线路偏好文案（设置页展示与切换）。 */
-    val linePreference: String,
+    /** 预览线路偏好文案（设置页展示与切换）。 */
+    val previewLine: String,
+    /** 下载线路偏好文案（与预览线路是两个独立设置）。 */
+    val downloadLine: String,
     /** 未登录且停在首页：由 SwiftUI 画原生欢迎页。 */
     val showsNativeWelcome: Boolean,
     /** 冷启动正在恢复登录态，此刻不要显示欢迎页。 */
@@ -200,11 +203,18 @@ object ShellBridge {
         store.darkTheme = enabled
     }
 
-    /** 设置页：循环切换线路偏好。 */
-    fun cycleLinePreference() {
+    /** 设置页：循环切换预览线路偏好。 */
+    fun cyclePreviewLine() {
         val options = listOf("每次询问", "默认 CDN 线路", "默认免费线路")
-        val next = (options.indexOf(store.linePreference) + 1) % options.size
-        store.linePreference = options[next]
+        val next = (options.indexOf(store.previewLinePreference) + 1) % options.size
+        store.previewLinePreference = options[next]
+    }
+
+    /** 设置页：循环切换下载线路偏好。 */
+    fun cycleDownloadLine() {
+        val options = listOf("每次询问", "默认 CDN 线路", "默认免费线路")
+        val next = (options.indexOf(store.downloadLinePreference) + 1) % options.size
+        store.downloadLinePreference = options[next]
     }
 
     /** 设置页 / 通用提示。 */
@@ -364,6 +374,32 @@ object ShellBridge {
         error = store.billingError,
     )
 
+    fun transferJson(): String = SnapshotCodec.transfers(
+        items = store.transferTasks.map { task ->
+            TransferItemSnapshot(
+                id = task.id,
+                fileName = task.fileName,
+                direction = if (task.direction == TransferDirection.Upload) "upload" else "download",
+                status = when (task.status) {
+                    TransferStatus.Running -> "running"
+                    TransferStatus.Success -> "success"
+                    TransferStatus.Failed -> "failed"
+                },
+                progress = task.progress.toDouble(),
+                message = task.message,
+                size = task.size,
+            )
+        },
+        loading = false,
+        error = null,
+    )
+
+    /** 传输队列在本地维护，下拉刷新只需要把最新的进度推一次即可。 */
+    fun refreshTransfers() {
+        // 进度由 Kotlin 侧的协程实时写入 mutableState，自然会触发 dataRevision；
+        // 这里保留一个入口给下拉刷新，避免 Swift 侧分支判断。
+    }
+
     fun previewJson(): String = SnapshotCodec.preview(store.previewFile)
 
     /** 三个列表里的同一条文件都算（首页最近文件、文件页、分享管理各自持有副本）。 */
@@ -434,6 +470,12 @@ object ShellBridge {
             mixInt(it.WorkOrderReplies?.size ?: -1)
         }
         mixInt(store.transferTasks.size)
+        store.transferTasks.forEach { task ->
+            mixText(task.id)
+            mixInt((task.progress * 1000).toInt())
+            mixText(task.status.name)
+            mixText(task.message)
+        }
         mixBool(store.isLoadingHome)
         mixBool(store.isLoadingFiles)
         mixBool(store.isLoadingBilling)
@@ -496,7 +538,8 @@ object ShellBridge {
             hasPurchaseTarget = plan != null,
             purchaseTitle = plan?.let { "购买 ${it.name}" }.orEmpty(),
             purchaseSubtitle = purchaseSubtitle,
-            linePreference = store.linePreference,
+            previewLine = store.previewLinePreference,
+            downloadLine = store.downloadLinePreference,
             showsNativeWelcome = store.user == null && tab == 0 && store.route == Route.Main &&
                 !store.isRestoringSession,
             isRestoringSession = store.isRestoringSession,

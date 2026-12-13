@@ -85,6 +85,27 @@ data class ProfileSnapshot(
     val error: String? = null,
 )
 
+/** 一条传输任务。传输队列完全在 Kotlin 侧（协程跑进度），Swift 只做展示。 */
+@Serializable
+data class TransferItemSnapshot(
+    val id: String,
+    val fileName: String,
+    /** upload / download */
+    val direction: String,
+    /** running / success / failed */
+    val status: String,
+    val progress: Double = 0.0,
+    val message: String? = null,
+    val size: Long = 0L,
+)
+
+@Serializable
+data class TransfersSnapshot(
+    val items: List<TransferItemSnapshot> = emptyList(),
+    val loading: Boolean = false,
+    val error: String? = null,
+)
+
 @Serializable
 data class PreviewSnapshot(
     val file: FileNodeDto? = null,
@@ -137,6 +158,9 @@ object SnapshotCodec {
 
     fun profile(user: UserDto?, me: MyPlanResponse?, loading: Boolean, error: String?): String =
         json.encodeToString(ProfileSnapshot(user, me, loading, error))
+
+    fun transfers(items: List<TransferItemSnapshot>, loading: Boolean, error: String?): String =
+        json.encodeToString(TransfersSnapshot(items, loading, error))
 
     fun preview(file: FileNodeDto?): String = json.encodeToString(PreviewSnapshot(file))
 }

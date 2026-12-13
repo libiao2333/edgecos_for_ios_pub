@@ -214,7 +214,10 @@ class AppStore(private val scope: CoroutineScope) {
 
     // ---------- 设置 ----------
     var darkTheme by mutableStateOf(false)
-    var linePreference by mutableStateOf("每次询问")
+    /** 预览（播放）线路偏好，与下载线路是两件事，不能共用一个字段。 */
+    var previewLinePreference by mutableStateOf("每次询问")
+    /** 下载线路偏好。 */
+    var downloadLinePreference by mutableStateOf("每次询问")
 
     /** 工单提交弹窗：SwiftUI 原生导航栏的「新建」按钮也通过这里唤起。 */
     var workOrderSubmitShown by mutableStateOf(false)

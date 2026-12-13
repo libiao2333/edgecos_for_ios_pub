@@ -175,11 +175,10 @@ fun MainContent(store: AppStore) {
             .padding(top = ChromeInsets.top.value, bottom = ChromeInsets.bottom.value),
     ) {
         when {
-            // 传输页本轮还没原生化，继续由 Compose 画（原生外壳仍在它上面）。
-            store.selectedTab == 2 -> TransferTab(store, showNavBar = false)
-            // 首页 / 文件 / 我的：原生模式下由 SwiftUI 的 HomeView / FilesView / ProfileView
-            // 绘制，Compose 这一层必须留空，否则两套界面叠在一起。
+            // 原生模式下四个 tab 全部由 SwiftUI 绘制（首页/文件/传输/我的），
+            // Compose 这一层必须留空，否则两套界面叠在一起。
             NativeChromeMode.enabled -> Box(modifier = Modifier.fillMaxSize())
+            store.selectedTab == 2 -> TransferTab(store, showNavBar = false)
             store.selectedTab == 0 -> HomeTab(store, showNavBar = false)
             store.selectedTab == 1 -> FilesTab(store, showNavBar = false)
             else -> ProfileTab(store, showNavBar = false)
@@ -1451,21 +1450,21 @@ fun SettingsScreen(store: AppStore) {
                     "预览线路偏好",
                     Icons.Filled.Star,
                     IOSColors.Blue,
-                    value = store.linePreference,
+                    value = store.previewLinePreference,
                     onClick = {
-                        val next = (lineOptions.indexOf(store.linePreference) + 1) % lineOptions.size
-                        store.linePreference = lineOptions[next]
+                        val next = (lineOptions.indexOf(store.previewLinePreference) + 1) % lineOptions.size
+                        store.previewLinePreference = lineOptions[next]
                     },
                 )
                 NavRow(
                     "下载线路偏好",
                     Icons.Filled.Refresh,
                     IOSColors.Green,
-                    value = store.linePreference,
+                    value = store.downloadLinePreference,
                     showDivider = false,
                     onClick = {
-                        val next = (lineOptions.indexOf(store.linePreference) + 1) % lineOptions.size
-                        store.linePreference = lineOptions[next]
+                        val next = (lineOptions.indexOf(store.downloadLinePreference) + 1) % lineOptions.size
+                        store.downloadLinePreference = lineOptions[next]
                     },
                 )
             }
