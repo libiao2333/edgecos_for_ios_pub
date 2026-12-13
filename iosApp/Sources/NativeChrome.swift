@@ -213,16 +213,20 @@ struct GlassBarBackground: View {
 
     var body: some View {
         ZStack {
-            Rectangle().fill(.ultraThinMaterial)
-            Rectangle().fill(
-                LinearGradient(
-                    colors: isDark
-                        ? [Color.white.opacity(0.09), Color.white.opacity(0.01)]
-                        : [Color.white.opacity(0.50), Color.white.opacity(0.10)],
-                    startPoint: .top,
-                    endPoint: .bottom
+            if isDark {
+                // 深色下不要材质也不要渐变：白色高光会在状态栏底下压出一条灰带，
+                // 跟黑色内容区拼接起来很明显。深色直接铺纯背景色。
+                Rectangle().fill(ShellColors.backgroundDark)
+            } else {
+                Rectangle().fill(.ultraThinMaterial)
+                Rectangle().fill(
+                    LinearGradient(
+                        colors: [Color.white.opacity(0.50), Color.white.opacity(0.10)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
                 )
-            )
+            }
         }
     }
 }
@@ -266,9 +270,11 @@ struct NativeHeader: View {
                 .ignoresSafeArea(edges: .top)
         }
         .overlay(alignment: .bottom) {
-            Rectangle()
-                .fill(Color.primary.opacity(0.07))
-                .frame(height: 0.5)
+            if !isDark {
+                Rectangle()
+                    .fill(Color.primary.opacity(0.07))
+                    .frame(height: 0.5)
+            }
         }
     }
 

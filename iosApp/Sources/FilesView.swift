@@ -73,10 +73,14 @@ struct FilesView: View {
                                         Label("下载", systemImage: "arrow.down.circle")
                                     }
                                 }
+                                // 菜单里的 Label + role 组合不会给图标上色，显式染红才稳
                                 Button(role: .destructive) {
                                     ShellBridge.shared.fileActionOn(id: file.id, kind: "delete")
                                 } label: {
                                     Label("删除", systemImage: "trash")
+                                        .labelStyle(.titleAndIcon)
+                                        .foregroundColor(.red)
+                                        .tint(.red)
                                 }
                             }
                     }

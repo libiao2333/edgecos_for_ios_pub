@@ -282,13 +282,12 @@ struct AppShell: View {
                 // 自带跟手位移与回弹，比自己在 List 上挂 DragGesture 可靠
                 // （List 内部是 UIScrollView，外层手势基本抢不到横向拖动）。
                 TabView(selection: tabSelection) {
-                    HomeView(shell: shell).tag(0)
-                    FilesView(shell: shell).tag(1)
-                    TransferView(shell: shell).tag(2)
-                    ProfileView(shell: shell).tag(3)
+                    page(HomeView(shell: shell)).tag(0)
+                    page(FilesView(shell: shell)).tag(1)
+                    page(TransferView(shell: shell)).tag(2)
+                    page(ProfileView(shell: shell)).tag(3)
                 }
                 .tabViewStyle(.page(indexDisplayMode: .never))
-                .padding(.top, headerHeight)
                 .padding(.bottom, listBottomInset(insets))
             }
 
@@ -307,6 +306,16 @@ struct AppShell: View {
             Button("取消", role: .cancel) {}
         } message: {
             Text("登录后即可使用该功能")
+        }
+    }
+
+    /// 给每个 Tab 页补顶部安全区。
+    /// TabView 从安全区顶端开始铺，页面自己用 safeAreaInset 让出 header 高度：
+    /// 首屏内容正好落在 header 下沿，往下滚时内容从 header 底下穿过去，
+    /// 毛玻璃 header 才有"浮在内容之上"的观感（原来在外层加 padding 是硬切一条空白，永远浮不起来）。
+    private func page<Content: View>(_ content: Content) -> some View {
+        content.safeAreaInset(edge: .top, spacing: 0) {
+            Color.clear.frame(height: headerHeight)
         }
     }
 
