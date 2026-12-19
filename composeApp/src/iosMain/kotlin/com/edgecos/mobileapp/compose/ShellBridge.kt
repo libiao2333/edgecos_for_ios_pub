@@ -21,6 +21,8 @@ data class ShellState(
     val title: String,
     val isLoggedIn: Boolean,
     val isDark: Boolean,
+    /** 外观模式：light / dark / system。 */
+    val appearance: String,
     val isMainRoute: Boolean,
     val breadcrumb: String,
     val canGoUp: Boolean,
@@ -209,23 +211,28 @@ object ShellBridge {
         store.purchaseTarget = null
     }
 
-    /** 设置页：切换深浅色。 */
+    /** 设置页：切换外观模式（light / dark / system）。 */
+    fun setAppearance(mode: String) {
+        store.setAppearance(mode)
+    }
+
+    /** 设置页：切换深浅色（兼容旧调用；true=深色，false=浅色）。 */
     fun setDark(enabled: Boolean) {
-        store.darkTheme = enabled
+        store.setAppearance(if (enabled) "dark" else "light")
     }
 
     /** 设置页：循环切换预览线路偏好。 */
     fun cyclePreviewLine() {
-        val options = listOf("每次询问", "默认 CDN 线路", "默认免费线路")
+        val options = AppStore.LINE_OPTIONS
         val next = (options.indexOf(store.previewLinePreference) + 1) % options.size
-        store.previewLinePreference = options[next]
+        store.setPreviewLine(options[next])
     }
 
     /** 设置页：循环切换下载线路偏好。 */
     fun cycleDownloadLine() {
-        val options = listOf("每次询问", "默认 CDN 线路", "默认免费线路")
+        val options = AppStore.LINE_OPTIONS
         val next = (options.indexOf(store.downloadLinePreference) + 1) % options.size
-        store.downloadLinePreference = options[next]
+        store.setDownloadLine(options[next])
     }
 
     /** 设置页 / 通用提示。 */
@@ -531,6 +538,7 @@ object ShellBridge {
             title = TAB_TITLES.getOrElse(tab) { "" },
             isLoggedIn = store.user != null,
             isDark = store.darkTheme,
+            appearance = store.appearance,
             isMainRoute = store.route == Route.Main,
             breadcrumb = breadcrumb,
             canGoUp = store.pathHistory.isNotEmpty(),

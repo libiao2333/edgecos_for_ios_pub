@@ -8,7 +8,12 @@ final class ShellModel: ObservableObject {
     @Published var selectedTab: Int = 0
     @Published var title: String = "首页"
     @Published var isLoggedIn: Bool = false
+    /// 生效的深色（供所有子视图取色）：由外观模式与系统深浅色推算。
     @Published var isDark: Bool = false
+    /// 外观模式：light / dark / system。
+    @Published var appearance: String = "light"
+    /// 系统当前深浅色：由 AppShell 从 `@Environment(\.colorScheme)` 回传。
+    @Published var systemDark: Bool = false
     @Published var isMainRoute: Bool = true
     @Published var breadcrumb: [String] = ["根目录"]
     @Published var canGoUp: Bool = false
@@ -53,7 +58,7 @@ final class ShellModel: ObservableObject {
         selectedTab = Int(state.selectedTab)
         title = state.title
         isLoggedIn = state.isLoggedIn
-        isDark = state.isDark
+        appearance = state.appearance
         isMainRoute = state.isMainRoute
         breadcrumb = state.breadcrumb.components(separatedBy: "\u{1}")
         canGoUp = state.canGoUp
@@ -83,6 +88,20 @@ final class ShellModel: ObservableObject {
         if target.count != path.count {
             path = target
         }
+
+        recomputeEffectiveDark()
+    }
+
+    /// 按外观模式与系统深浅色推算「生效的深色」：
+    /// system 跟随系统；light / dark 固定。
+    private func recomputeEffectiveDark() {
+        isDark = appearance == "system" ? systemDark : (appearance == "dark")
+    }
+
+    /// 系统深浅色变化时由 AppShell 回传并重算生效色。
+    func updateSystemColorScheme(_ scheme: ColorScheme) {
+        systemDark = scheme == .dark
+        recomputeEffectiveDark()
     }
 }
 
@@ -120,6 +139,7 @@ let nativeMiscRoutes: Set<String> = [
 /// 全部交给 SwiftUI 与系统导航栈，Compose 只负责页面内容。
 struct AppShell: View {
     @StateObject private var shell = ShellModel()
+    @Environment(\.colorScheme) private var colorScheme
     @State private var showsFolderAlert = false
     @State private var folderName = ""
     @State private var showsLoginPrompt = false
@@ -169,6 +189,15 @@ struct AppShell: View {
         )
     }
 
+    /// 外观三态对应的系统配色：light/dark 固定，system 传 nil 跟随系统。
+    private var preferredScheme: ColorScheme? {
+        switch shell.appearance {
+        case "dark": return .dark
+        case "light": return .light
+        default: return nil
+        }
+    }
+
     var body: some View {
         GeometryReader { proxy in
             NavigationStack(path: $shell.path) {
@@ -179,11 +208,15 @@ struct AppShell: View {
                     }
             }
             .tint(ShellColors.accent)
-            .preferredColorScheme(shell.isDark ? .dark : .light)
+            .preferredColorScheme(preferredScheme)
             .onAppear {
                 shell.start()
+                shell.updateSystemColorScheme(colorScheme)
                 pushInsets(proxy.safeAreaInsets)
                 openDemoRouteIfNeeded()
+            }
+            .onChange(of: colorScheme) { scheme in
+                shell.updateSystemColorScheme(scheme)
             }
             .onChange(of: shell.isMainRoute) { _ in pushInsets(proxy.safeAreaInsets) }
             .onChange(of: shell.selectedTab) { _ in pushInsets(proxy.safeAreaInsets) }
@@ -529,15 +562,18 @@ struct NativeWelcomeView: View {
 struct NativeSettingsView: View {
     @ObservedObject var shell: ShellModel
 
+    /// 胶囊选项顺序：浅色 / 深色 / 跟随系统，与下标一一对应。
+    private let appearanceOrder: [String] = ["light", "dark", "system"]
+
     var body: some View {
         VStack(spacing: 0) {
             // 外观：浮在页面上的分段胶囊，不套白色行底。
             NativeSegmentedPill(
-                options: ["浅色", "深色"],
-                selectedIndex: shell.isDark ? 1 : 0,
+                options: ["浅色", "深色", "跟随系统"],
+                selectedIndex: appearanceOrder.firstIndex(of: shell.appearance) ?? 0,
                 isDark: shell.isDark,
                 onSelect: { index in
-                    ShellBridge.shared.setDark(enabled: index == 1)
+                    ShellBridge.shared.setAppearance(mode: appearanceOrder[index])
                 }
             )
             .padding(.horizontal, 16)
