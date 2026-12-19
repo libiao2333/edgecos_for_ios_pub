@@ -219,11 +219,51 @@ class AppStore(private val scope: CoroutineScope) {
         private set
 
     // ---------- 设置 ----------
-    var darkTheme by mutableStateOf(false)
+
+    /**
+     * 外观模式：`"light"` / `"dark"` / `"system"`（跟随系统）。
+     *
+     * 持久化在 [AppPreferences]，冷启动读回；旧版本没有外观字段，默认 `"light"`，
+     * 与旧默认 `darkTheme = false` 的浅色观感保持一致。
+     */
+    var appearance by mutableStateOf(loadAppearancePreference())
+
     /** 预览（播放）线路偏好，与下载线路是两件事，不能共用一个字段。 */
-    var previewLinePreference by mutableStateOf("每次询问")
+    var previewLinePreference by mutableStateOf(loadLinePreference(KEY_PREVIEW_LINE))
+
     /** 下载线路偏好。 */
-    var downloadLinePreference by mutableStateOf("每次询问")
+    var downloadLinePreference by mutableStateOf(loadLinePreference(KEY_DOWNLOAD_LINE))
+
+    /**
+     * Compose 主题用的深浅色开关，由 [appearance] 派生。
+     *
+     * 保留这个布尔属性是为了兼容现有 Compose 设置页与 `EdgeTheme(dark = ...)` 调用；
+     * 直接赋值会落到 light / dark 两种外观并持久化（无法表达「跟随系统」）。
+     */
+    var darkTheme: Boolean
+        get() = appearance == "dark"
+        set(value) = setAppearance(if (value) "dark" else "light")
+
+    /** 设置外观模式（light / dark / system），校验通过后持久化并同步深浅色。 */
+    fun setAppearance(mode: String) {
+        if (mode !in APPEARANCE_OPTIONS) return
+        appearance = mode
+        writeAppPreference(KEY_APPEARANCE, mode)
+    }
+
+    /** 设置预览线路偏好，校验通过后持久化。 */
+    fun setPreviewLine(value: String) {
+        if (value !in LINE_OPTIONS) return
+        previewLinePreference = value
+        writeAppPreference(KEY_PREVIEW_LINE, value)
+    }
+
+    /** 设置下载线路偏好，校验通过后持久化。 */
+    fun setDownloadLine(value: String) {
+        if (value !in LINE_OPTIONS) return
+        downloadLinePreference = value
+        writeAppPreference(KEY_DOWNLOAD_LINE, value)
+    }
 
     /** 工单提交弹窗：SwiftUI 原生导航栏的「新建」按钮也通过这里唤起。 */
     var workOrderSubmitShown by mutableStateOf(false)
@@ -816,6 +856,28 @@ class AppStore(private val scope: CoroutineScope) {
         val chars = "0123456789abcdef"
         return buildString {
             repeat(32) { append(chars[kotlin.random.Random.nextInt(chars.length)]) }
+        }
+    }
+
+    companion object {
+        private const val KEY_APPEARANCE = "edgecos.app.appearance"
+        private const val KEY_PREVIEW_LINE = "edgecos.app.previewLine"
+        private const val KEY_DOWNLOAD_LINE = "edgecos.app.downloadLine"
+
+        /** 外观三态取值。 */
+        val APPEARANCE_OPTIONS = listOf("light", "dark", "system")
+
+        /** 线路偏好取值（预览 / 下载共用）。 */
+        val LINE_OPTIONS = listOf("每次询问", "默认 CDN 线路", "默认免费线路")
+
+        private fun loadAppearancePreference(): String {
+            val saved = readAppPreference(KEY_APPEARANCE)
+            return if (saved in APPEARANCE_OPTIONS) saved else "light"
+        }
+
+        private fun loadLinePreference(key: String): String {
+            val saved = readAppPreference(key)
+            return if (saved in LINE_OPTIONS) saved else "每次询问"
         }
     }
 }

@@ -1437,10 +1437,11 @@ fun SettingsScreen(store: AppStore) {
 
             Column(modifier = Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("外观".uppercase(), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp))
+                val appearanceOrder = listOf("system", "light", "dark")
                 SegmentedControl(
                     options = listOf("跟随系统", "浅色", "深色"),
-                    selectedIndex = if (store.darkTheme) 2 else 1,
-                    onSelect = { store.darkTheme = it == 2 },
+                    selectedIndex = appearanceOrder.indexOf(store.appearance).coerceAtLeast(0),
+                    onSelect = { store.setAppearance(appearanceOrder[it]) },
                 )
             }
 
@@ -1453,7 +1454,7 @@ fun SettingsScreen(store: AppStore) {
                     value = store.previewLinePreference,
                     onClick = {
                         val next = (lineOptions.indexOf(store.previewLinePreference) + 1) % lineOptions.size
-                        store.previewLinePreference = lineOptions[next]
+                        store.setPreviewLine(lineOptions[next])
                     },
                 )
                 NavRow(
@@ -1464,7 +1465,7 @@ fun SettingsScreen(store: AppStore) {
                     showDivider = false,
                     onClick = {
                         val next = (lineOptions.indexOf(store.downloadLinePreference) + 1) % lineOptions.size
-                        store.downloadLinePreference = lineOptions[next]
+                        store.setDownloadLine(lineOptions[next])
                     },
                 )
             }
