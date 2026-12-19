@@ -48,6 +48,7 @@ import com.edgecos.mobileapp.shared.dto.UploadCompleteRequest
 import com.edgecos.mobileapp.shared.dto.UploadConflictResponse
 import com.edgecos.mobileapp.shared.dto.UploadInstantCompleteRequest
 import com.edgecos.mobileapp.shared.dto.UploadTokenResponse
+import com.edgecos.mobileapp.shared.dto.UserDto
 import com.edgecos.mobileapp.shared.dto.WorkOrderDto
 import com.edgecos.mobileapp.shared.dto.WorkOrderReplyDto
 import com.edgecos.mobileapp.shared.dto.WorkOrderReplyRequest
@@ -74,7 +75,7 @@ class EdgeApiImpl(
     override suspend fun captchaPrecheck(body: CaptchaPrecheckRequest): CaptchaPrecheckResponse =
         delegate.captchaPrecheck(body)
 
-    override suspend fun getUserProfile(): LoginResponse = delegate.getUserProfile()
+    override suspend fun getUserProfile(): UserDto = delegate.getUserProfile()
 
     override suspend fun getUserQuota(): QuotaResponse = delegate.getUserQuota()
 

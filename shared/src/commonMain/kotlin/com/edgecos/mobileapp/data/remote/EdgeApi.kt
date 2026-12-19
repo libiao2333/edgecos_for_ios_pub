@@ -48,6 +48,7 @@ import com.edgecos.mobileapp.shared.dto.UploadCompleteRequest
 import com.edgecos.mobileapp.shared.dto.UploadConflictResponse
 import com.edgecos.mobileapp.shared.dto.UploadInstantCompleteRequest
 import com.edgecos.mobileapp.shared.dto.UploadTokenResponse
+import com.edgecos.mobileapp.shared.dto.UserDto
 import com.edgecos.mobileapp.shared.dto.WorkOrderDto
 import com.edgecos.mobileapp.shared.dto.WorkOrderReplyDto
 import com.edgecos.mobileapp.shared.dto.WorkOrderReplyRequest
@@ -79,7 +80,7 @@ interface EdgeApi {
 
     // ==================== §2.4 用户中心 ====================
 
-    suspend fun getUserProfile(): LoginResponse
+    suspend fun getUserProfile(): UserDto
 
     suspend fun getUserQuota(): QuotaResponse
 

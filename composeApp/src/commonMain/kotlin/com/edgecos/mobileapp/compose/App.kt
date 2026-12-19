@@ -370,7 +370,7 @@ class AppStore(private val scope: CoroutineScope) {
                 var lastError: Throwable? = null
                 while (user == null) {
                     try {
-                        user = api.getUserProfile().user
+                        user = api.getUserProfile()
                         lastError = null
                     } catch (e: CancellationException) {
                         throw e

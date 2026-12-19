@@ -86,7 +86,29 @@ struct NativeRegisterView: View {
                         ShellBridge.shared.sendEmailCode(email: email)
                     } label: {
                         Text(codeButtonText)
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundColor(canSendCode ? ShellColors.accent : Color.secondary)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .background(
+                                Capsule(style: .continuous)
+                                    .fill(
+                                        canSendCode
+                                            ? ShellColors.accent.opacity(shell.isDark ? 0.22 : 0.12)
+                                            : Color.secondary.opacity(0.10)
+                                    )
+                            )
+                            .overlay(
+                                Capsule(style: .continuous)
+                                    .stroke(
+                                        canSendCode
+                                            ? ShellColors.accent.opacity(0.45)
+                                            : Color.secondary.opacity(0.25),
+                                        lineWidth: 1
+                                    )
+                            )
                     }
+                    .buttonStyle(.plain)
                     .disabled(!canSendCode)
                 }
 

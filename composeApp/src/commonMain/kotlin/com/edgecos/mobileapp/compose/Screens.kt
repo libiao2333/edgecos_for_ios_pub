@@ -60,6 +60,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -282,11 +283,12 @@ fun RegisterScreen(store: AppStore) {
                     singleLine = true,
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(
+                OutlinedButton(
                     onClick = { store.sendEmailCodeAsync(email) },
                     enabled = !store.isSendingEmailCode && email.isNotBlank(),
+                    modifier = Modifier.padding(start = 8.dp),
                 ) {
-                    Text(if (store.isSendingEmailCode) "发送中…" else "发送验证码")
+                    Text(if (store.isSendingEmailCode) "发送中…" else "获取验证码")
                 }
             }
             Spacer(Modifier.height(10.dp))

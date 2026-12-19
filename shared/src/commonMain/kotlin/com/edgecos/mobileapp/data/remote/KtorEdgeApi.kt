@@ -55,6 +55,7 @@ import com.edgecos.mobileapp.shared.dto.UploadCompleteRequest
 import com.edgecos.mobileapp.shared.dto.UploadConflictResponse
 import com.edgecos.mobileapp.shared.dto.UploadInstantCompleteRequest
 import com.edgecos.mobileapp.shared.dto.UploadTokenResponse
+import com.edgecos.mobileapp.shared.dto.UserDto
 import com.edgecos.mobileapp.shared.dto.WorkOrderDto
 import com.edgecos.mobileapp.shared.dto.WorkOrderReplyDto
 import com.edgecos.mobileapp.shared.dto.WorkOrderReplyRequest
@@ -144,7 +145,7 @@ class KtorEdgeApi internal constructor(
 
     // ==================== §2.4 用户中心 ====================
 
-    override suspend fun getUserProfile(): LoginResponse = get("user/profile").decode()
+    override suspend fun getUserProfile(): UserDto = get("user/profile").decode()
 
     override suspend fun getUserQuota(): QuotaResponse = get("user/quota").decode()
 
