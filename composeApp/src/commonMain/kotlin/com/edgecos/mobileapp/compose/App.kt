@@ -8,12 +8,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import com.edgecos.mobileapp.data.remote.KtorEdgeApi
 import com.edgecos.mobileapp.shared.dto.AnnouncementDto
+import com.edgecos.mobileapp.shared.dto.CaptchaData
 import com.edgecos.mobileapp.shared.dto.CaptchaPrecheckRequest
 import com.edgecos.mobileapp.shared.dto.DeleteRequest
 import com.edgecos.mobileapp.shared.dto.DirectLinkCreateRequest
 import com.edgecos.mobileapp.shared.dto.FileNodeDto
 import com.edgecos.mobileapp.shared.dto.FileSummaryDto
 import com.edgecos.mobileapp.shared.dto.LoginRequest
+import com.edgecos.mobileapp.shared.dto.SendEmailCodeRequest
 import com.edgecos.mobileapp.shared.dto.MkdirRequest
 import com.edgecos.mobileapp.shared.dto.MyPlanResponse
 import com.edgecos.mobileapp.shared.dto.OrderDto
@@ -122,6 +124,16 @@ class AppStore(private val scope: CoroutineScope) {
     var loginError by mutableStateOf<String?>(null)
         private set
 
+    // ---------- 注册 ----------
+    var isLoadingRegister by mutableStateOf(false)
+        private set
+    var registerError by mutableStateOf<String?>(null)
+        private set
+    var isSendingEmailCode by mutableStateOf(false)
+        private set
+    var emailCodeSentCount by mutableStateOf(0)
+        private set
+
     /** 冷启动正在用保存的 Cookie 恢复登录态（此时先别显示欢迎页）。 */
     var isRestoringSession by mutableStateOf(false)
     /** 冷启动恢复登录态的最近一次结果，仅用于「设置 → 关于 → 诊断」定位登录问题。 */
@@ -149,6 +161,7 @@ class AppStore(private val scope: CoroutineScope) {
 
     fun open(route: Route) {
         if (routeStack.last() != route) routeStack = routeStack + route
+        if (route == Route.Register) registerError = null
     }
 
     fun back() {
@@ -790,26 +803,77 @@ class AppStore(private val scope: CoroutineScope) {
 
     // ==================== 注册 ====================
 
+    /** 发送邮箱验证码：先本地校验，再走图形验证码预检 + 发码。 */
+    fun sendEmailCodeAsync(email: String) {
+        val trimmed = email.trim()
+        if (trimmed.isEmpty()) {
+            registerError = "请输入邮箱"
+            return
+        }
+        if (!trimmed.contains("@")) {
+            registerError = "邮箱格式不正确"
+            return
+        }
+        isSendingEmailCode = true
+        registerError = null
+        scope.launch {
+            try {
+                val precheck = api.captchaPrecheck(CaptchaPrecheckRequest(scene = "register-send-code"))
+                api.sendEmailCode(
+                    SendEmailCodeRequest(
+                        email = trimmed.lowercase(),
+                        captchaData = CaptchaData(ticket = "", randstr = ""),
+                        captchaPrecheckToken = precheck.token,
+                    ),
+                )
+                emailCodeSentCount += 1
+                actionMessage = "验证码已发送"
+            } catch (e: Throwable) {
+                registerError = describeError(e)
+            } finally {
+                isSendingEmailCode = false
+            }
+        }
+    }
+
     suspend fun register(username: String, email: String, code: String, password: String): String? {
+        if (username.isBlank() || email.isBlank() || code.isBlank() || password.isEmpty()) {
+            registerError = "请完整填写用户名、邮箱、验证码和密码"
+            return registerError
+        }
+        isLoadingRegister = true
+        registerError = null
         return try {
-            val precheck = api.captchaPrecheck(CaptchaPrecheckRequest())
+            val precheck = api.captchaPrecheck(CaptchaPrecheckRequest(scene = "register"))
             api.register(
                 RegisterRequest(
                     username = username.trim(),
                     email = email.trim(),
                     verifyCode = code.trim(),
                     password = password,
-                    captchaData = com.edgecos.mobileapp.shared.dto.CaptchaData(ticket = "", randstr = ""),
+                    captchaData = CaptchaData(ticket = "", randstr = ""),
                     captchaPrecheckToken = precheck.token,
                 ),
             )
             goMain(0)
             loadHome()
             loadFiles("/")
+            loadMyPlan()
             null
         } catch (e: Throwable) {
-            describeError(e)
+            registerError = describeError(e)
+            registerError
+        } finally {
+            isLoadingRegister = false
         }
+    }
+
+    fun registerAsync(username: String, email: String, code: String, password: String) {
+        scope.launch { register(username, email, code, password) }
+    }
+
+    fun clearRegisterError() {
+        registerError = null
     }
 
     private fun randomRequestId(): String {

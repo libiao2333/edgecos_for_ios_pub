@@ -20,6 +20,10 @@ final class ShellModel: ObservableObject {
     @Published var fileActionIsDirectory: Bool = false
     @Published var isLoggingIn: Bool = false
     @Published var loginError: String = ""
+    @Published var isRegistering: Bool = false
+    @Published var registerError: String = ""
+    @Published var isSendingEmailCode: Bool = false
+    @Published var emailCodeSentCount: Int = 0
     @Published var showsWorkOrderForm: Bool = false
     @Published var hasPurchaseTarget: Bool = false
     @Published var purchaseTitle: String = ""
@@ -65,6 +69,10 @@ final class ShellModel: ObservableObject {
         fileActionIsDirectory = state.fileActionIsDirectory
         isLoggingIn = state.isLoggingIn
         loginError = state.loginError
+        isRegistering = state.isRegistering
+        registerError = state.registerError
+        isSendingEmailCode = state.isSendingEmailCode
+        emailCodeSentCount = Int(state.emailCodeSentCount)
         showsWorkOrderForm = state.showsWorkOrderForm
         hasPurchaseTarget = state.hasPurchaseTarget
         purchaseTitle = state.purchaseTitle
@@ -410,6 +418,8 @@ struct AppShell: View {
         Group {
             if route == "login" {
                 NativeLoginView(shell: shell)
+            } else if route == "register" {
+                NativeRegisterView(shell: shell)
             } else if route == "settings" {
                 NativeSettingsView(shell: shell)
             } else if route == "plan" {
