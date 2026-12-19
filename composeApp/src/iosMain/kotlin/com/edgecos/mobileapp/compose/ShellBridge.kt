@@ -47,6 +47,14 @@ data class ShellState(
     val isLoggingIn: Boolean,
     /** 登录错误文案，空串表示没有错误。 */
     val loginError: String,
+    /** 注册提交中（原生注册页据此显示菊花并禁用按钮）。 */
+    val isRegistering: Boolean,
+    /** 注册错误文案，空串表示没有错误。 */
+    val registerError: String,
+    /** 是否正在发送邮箱验证码。 */
+    val isSendingEmailCode: Boolean,
+    /** 邮箱验证码成功发送次数（原生注册页据此重置倒计时）。 */
+    val emailCodeSentCount: Int,
     /** 是否展示工单提交表单。 */
     val showsWorkOrderForm: Boolean,
     /** 是否正在选择支付方式。 */
@@ -177,6 +185,21 @@ object ShellBridge {
     /** 原生登录页提交。 */
     fun login(username: String, password: String) {
         store.loginAsync(username, password)
+    }
+
+    /** 原生注册页：发送邮箱验证码。 */
+    fun sendEmailCode(email: String) {
+        store.sendEmailCodeAsync(email)
+    }
+
+    /** 原生注册页：提交注册。 */
+    fun register(username: String, email: String, code: String, password: String) {
+        store.registerAsync(username, email, code, password)
+    }
+
+    /** 清空注册错误文案。 */
+    fun clearRegisterError() {
+        store.clearRegisterError()
     }
 
     /** 原生工单表单提交。 */
@@ -553,6 +576,10 @@ object ShellBridge {
             fileActionIsDirectory = target?.type == "directory",
             isLoggingIn = store.isLoadingLogin,
             loginError = store.loginError.orEmpty(),
+            isRegistering = store.isLoadingRegister,
+            registerError = store.registerError.orEmpty(),
+            isSendingEmailCode = store.isSendingEmailCode,
+            emailCodeSentCount = store.emailCodeSentCount,
             showsWorkOrderForm = store.workOrderSubmitShown,
             hasPurchaseTarget = plan != null,
             purchaseTitle = plan?.let { "购买 ${it.name}" }.orEmpty(),

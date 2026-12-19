@@ -298,13 +298,21 @@ fun RegisterScreen(store: AppStore) {
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(10.dp))
-            OutlinedTextField(
-                value = code,
-                onValueChange = { code = it },
-                label = { Text("邮箱验证码") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = code,
+                    onValueChange = { code = it },
+                    label = { Text("邮箱验证码") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                    onClick = { store.sendEmailCodeAsync(email) },
+                    enabled = !store.isSendingEmailCode && email.isNotBlank(),
+                ) {
+                    Text(if (store.isSendingEmailCode) "发送中…" else "发送验证码")
+                }
+            }
             Spacer(Modifier.height(10.dp))
             OutlinedTextField(
                 value = password,
@@ -315,18 +323,10 @@ fun RegisterScreen(store: AppStore) {
                 modifier = Modifier.fillMaxWidth(),
             )
 
-            error?.let {
+            (store.registerError ?: error)?.let {
                 Spacer(Modifier.height(10.dp))
                 Text(it, fontSize = 13.sp, color = MaterialTheme.colorScheme.error, modifier = Modifier.fillMaxWidth())
             }
-
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "注册需通过图形验证码校验，iOS 端暂未接入验证码 SDK；若提交失败，请前往网页版注册。",
-                fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.fillMaxWidth(),
-            )
 
             Spacer(Modifier.height(16.dp))
             PrimaryButton(
