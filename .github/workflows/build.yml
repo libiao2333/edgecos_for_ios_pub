@@ -35,6 +35,20 @@ jobs:
       - name: Make Gradle wrapper executable
         run: chmod +x gradlew
 
+      # 兜底：防止 ubuntu runner 镜像未预装 compileSdk 37（android-37 platform），
+      # 导致 :shared 上的 AGP 插件在配置阶段报 "Android SDK platform 37 not found"。
+      # 已预装则跳过；sdkmanager 缺失或安装失败都不阻断后续步骤（|| true），
+      # 真正的 SDK 缺失会在 jvmTest 配置阶段暴露并给出明确报错。
+      - name: Ensure Android SDK platform 37
+        run: |
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          if [ -n "$SDK_ROOT" ] && [ ! -d "$SDK_ROOT/platforms/android-37" ]; then
+            SDKMGR="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+            if [ -x "$SDKMGR" ]; then
+              yes | "$SDKMGR" "platforms;android-37" >/dev/null || true
+            fi
+          fi
+
       # --configure-on-demand 只配置 :shared 及其依赖（:domain），
       # 不把 :app / :data / :composeApp 等 Android/iOS 模块拉进配置阶段。
       # runner 自带 Android SDK（ANDROID_HOME / ANDROID_SDK_ROOT 已设置），
