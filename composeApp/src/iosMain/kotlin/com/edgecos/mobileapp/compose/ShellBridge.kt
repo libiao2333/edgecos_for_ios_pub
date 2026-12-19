@@ -1,7 +1,6 @@
 package com.edgecos.mobileapp.compose
 
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.unit.dp
 import com.edgecos.mobileapp.shared.dto.FileNodeDto
 import com.edgecos.mobileapp.shared.snapshot.SnapshotCodec
 import com.edgecos.mobileapp.shared.snapshot.TransferItemSnapshot
@@ -273,13 +272,6 @@ object ShellBridge {
     /** 退出登录。 */
     fun logout() {
         store.logout()
-    }
-
-    /** SwiftUI 外壳把导航栏 / TabBar 占用的高度回传，Compose 内容据此留白。 */
-    fun setInsets(top: Double, bottom: Double, listBottom: Double) {
-        ChromeInsets.top.value = top.dp
-        ChromeInsets.bottom.value = bottom.dp
-        ChromeInsets.listBottom.value = listBottom.dp
     }
 
     // ---------- 原生页面的动作通道 ----------
