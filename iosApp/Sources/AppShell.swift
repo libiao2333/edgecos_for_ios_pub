@@ -144,30 +144,13 @@ let nativeMiscRoutes: Set<String> = [
 ]
 
 /// iOS 原生外壳：TabBar / Large Title / 面包屑 / FAB 与所有次级页面的导航栏
-/// 全部交给 SwiftUI 与系统导航栈，Compose 只负责页面内容。
+/// 全部交给 SwiftUI 与系统导航栈，页面均为原生 SwiftUI 绘制。
 struct AppShell: View {
     @StateObject private var shell = ShellModel()
     @Environment(\.colorScheme) private var colorScheme
     @State private var showsFolderAlert = false
     @State private var folderName = ""
     @State private var showsLoginPrompt = false
-    /// Large Title 52 + 顶部留白 2；文件页再加面包屑 32。
-    private var headerHeight: CGFloat {
-        shell.selectedTab == 1 ? 86 : 54
-    }
-
-    /// 把外壳占用的高度回传给 Compose，由 Compose 自己在内容区留白。
-    ///
-    /// 底部一律交给系统 TabBar：原生 TabView 会把 tab bar 高度算进 safeArea，
-    /// 再补 padding 反而会在底部堆出一条空白。
-    private func pushInsets(_ insets: EdgeInsets) {
-        let top = shell.isMainRoute ? insets.top + headerHeight : 0
-        ShellBridge.shared.setInsets(
-            top: Double(top),
-            bottom: 0,
-            listBottom: 0
-        )
-    }
 
     private var messagePresented: Binding<Bool> {
         Binding(
@@ -207,9 +190,9 @@ struct AppShell: View {
     }
 
     var body: some View {
-        GeometryReader { proxy in
+        GeometryReader { _ in
             NavigationStack(path: $shell.path) {
-                rootScreen(proxy.safeAreaInsets)
+                rootScreen()
                     .toolbar(.hidden, for: .navigationBar)
                     .navigationDestination(for: String.self) { route in
                         page(for: route)
@@ -220,14 +203,11 @@ struct AppShell: View {
             .onAppear {
                 shell.start()
                 shell.updateSystemColorScheme(colorScheme)
-                pushInsets(proxy.safeAreaInsets)
                 openDemoRouteIfNeeded()
             }
             .onChange(of: colorScheme) { scheme in
                 shell.updateSystemColorScheme(scheme)
             }
-            .onChange(of: shell.isMainRoute) { _ in pushInsets(proxy.safeAreaInsets) }
-            .onChange(of: shell.selectedTab) { _ in pushInsets(proxy.safeAreaInsets) }
             // 只有用户手势 / 系统返回键才会让 path 先于 Kotlin 变化，此时把返回同步回业务层。
             .onChange(of: shell.path) { newPath in
                 if newPath.count + 1 != shell.routeDepth {
@@ -271,18 +251,12 @@ struct AppShell: View {
 
     // MARK: - 主界面
 
-    private func rootScreen(_ insets: EdgeInsets) -> some View {
+    private func rootScreen() -> some View {
         ZStack(alignment: .top) {
             ShellColors.background(shell.isDark)
                 .ignoresSafeArea()
 
-            // Compose 必须保持全屏铺满：非全屏 frame 下 iOS 渲染层拿不到绘制尺寸，
-            // 内容区会整块变成黑色。上下留白改由 setInsets 回传给 Compose 内部处理。
-            ComposeHostView(isDark: shell.isDark)
-                .ignoresSafeArea()
-
-            // 原生页面层：首页 / 文件 / 传输 / 我的 四页由 SwiftUI 绘制，
-            // Compose 那一层在这四个 Tab 上只留一个空 Box。
+            // 原生页面层：首页 / 文件 / 传输 / 我的 四页由 SwiftUI 绘制。
             //
             // 底部导航常驻（未登录也画）：条子、毛玻璃、选中态、图标文字排布、点击热区
             // 全部由 UIKit 画（iOS 26 上就是系统自带的液态玻璃浮动条），不用自绘。
@@ -464,7 +438,8 @@ struct AppShell: View {
             } else if nativeMiscRoutes.contains(route) {
                 MiscView(shell: shell, route: route)
             } else {
-                ComposePageView(route: route, isDark: shell.isDark)
+                // 所有已知路由均已由上方原生分支覆盖，未命中时留空。
+                EmptyView()
             }
         }
         .navigationTitle(shellRouteTitles[route] ?? "")
@@ -512,7 +487,7 @@ struct AppShell: View {
     }
 }
 
-/// 未登录首页：应用图标 + 系统按钮，替换 Compose 的云朵欢迎页。
+/// 未登录首页：应用图标 + 系统按钮。
 struct NativeWelcomeView: View {
     let isDark: Bool
 

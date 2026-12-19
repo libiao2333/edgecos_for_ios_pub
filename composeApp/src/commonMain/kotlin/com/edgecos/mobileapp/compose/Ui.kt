@@ -240,20 +240,9 @@ private fun Color.luminance(): Float = 0.299f * red + 0.587f * green + 0.114f * 
 // ==================== 通用组件 ====================
 
 /**
- * 原生外壳模式开关。
- *
- * 开启后 Compose 不再绘制导航栏，标题、返回按钮与返回手势全部交给
- * SwiftUI 的原生导航栈；该开关只在启动时设置一次，不需要参与重组。
- */
-internal object NativeChromeMode {
-    var enabled: Boolean = false
-}
-
-/**
  * iOS HIG 风格导航栏：44dp 高、标题绝对居中（17sp Semibold）、左侧圆形返回按钮。
  *
  * 材质为液态玻璃，页面滚动时内容会从下方隐约透出。
- * 原生外壳模式下直接返回，由系统导航栏接管。
  */
 @Composable
 fun NavBar(
@@ -261,7 +250,6 @@ fun NavBar(
     onBack: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
-    if (NativeChromeMode.enabled) return
     Box(
         modifier = Modifier
             .fillMaxWidth()

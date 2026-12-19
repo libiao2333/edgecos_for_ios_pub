@@ -162,30 +162,6 @@ object ChromeInsets {
     val listBottom = mutableStateOf(0.dp)
 }
 
-/**
- * 原生外壳模式下的主界面内容：不画 TabBar、不画导航栏，
- * 只渲染当前 Tab 的内容；外壳由 SwiftUI 的 `AppShell` 负责。
- */
-@Composable
-fun MainContent(store: AppStore) {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .padding(top = ChromeInsets.top.value, bottom = ChromeInsets.bottom.value),
-    ) {
-        when {
-            // 原生模式下四个 tab 全部由 SwiftUI 绘制（首页/文件/传输/我的），
-            // Compose 这一层必须留空，否则两套界面叠在一起。
-            NativeChromeMode.enabled -> Box(modifier = Modifier.fillMaxSize())
-            store.selectedTab == 2 -> TransferTab(store, showNavBar = false)
-            store.selectedTab == 0 -> HomeTab(store, showNavBar = false)
-            store.selectedTab == 1 -> FilesTab(store, showNavBar = false)
-            else -> ProfileTab(store, showNavBar = false)
-        }
-    }
-}
-
 // ==================== 登录 / 注册 ====================
 
 @Composable
@@ -352,18 +328,8 @@ fun RegisterScreen(store: AppStore) {
 
 @Composable
 private fun HomeTab(store: AppStore, showNavBar: Boolean = true) {
-    // 原生模式：首页由 SwiftUI 的 HomeView 绘制。
-    if (NativeChromeMode.enabled) {
-        Box(modifier = Modifier.fillMaxSize())
-        return
-    }
     val user = store.user
     if (user == null) {
-        // 原生外壳下欢迎页由 SwiftUI 绘制（应用图标 + 原生按钮），这里不再重复画。
-        if (NativeChromeMode.enabled) {
-            Box(modifier = Modifier.fillMaxSize())
-            return
-        }
         Column(
             modifier = Modifier.fillMaxSize().padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -481,11 +447,6 @@ private fun SummaryCell(title: String, value: Long?, modifier: Modifier = Modifi
 
 @Composable
 private fun FilesTab(store: AppStore, showNavBar: Boolean = true) {
-    // 原生模式：文件页由 SwiftUI 的 FilesView 绘制。
-    if (NativeChromeMode.enabled) {
-        Box(modifier = Modifier.fillMaxSize())
-        return
-    }
     var showNewFolder by remember { mutableStateOf(false) }
     var newFolderName by remember { mutableStateOf("") }
 
@@ -493,9 +454,8 @@ private fun FilesTab(store: AppStore, showNavBar: Boolean = true) {
         if (store.files.isEmpty()) store.loadFiles(store.currentPath)
     }
 
-    // 原生外壳下由 SwiftUI 的系统 Action Sheet 呈现，这里不再画 Compose 弹窗。
     val detailFile = store.fileActionTarget
-    if (detailFile != null && !NativeChromeMode.enabled) {
+    if (detailFile != null) {
         val file = detailFile
         AlertDialog(
             onDismissRequest = { store.fileActionTarget = null },
@@ -535,7 +495,7 @@ private fun FilesTab(store: AppStore, showNavBar: Boolean = true) {
         )
     }
 
-    if (showNewFolder && !NativeChromeMode.enabled) {
+    if (showNewFolder) {
         AlertDialog(
             onDismissRequest = { showNewFolder = false },
             title = { Text("新建文件夹") },
@@ -737,11 +697,6 @@ private fun TransferRow(task: TransferTask) {
 
 @Composable
 private fun ProfileTab(store: AppStore, showNavBar: Boolean = true) {
-    // 原生模式：我的页由 SwiftUI 的 ProfileView 绘制。
-    if (NativeChromeMode.enabled) {
-        Box(modifier = Modifier.fillMaxSize())
-        return
-    }
     val user = store.user
     if (user == null) {
         Column(
@@ -878,19 +833,13 @@ private fun UsageRow(label: String, used: String, total: String, progress: Float
 
 @Composable
 fun PlanScreen(store: AppStore) {
-    // 原生模式：套餐页由 SwiftUI 的 BillingView 绘制。
-    if (NativeChromeMode.enabled) {
-        Box(modifier = Modifier.fillMaxSize())
-        return
-    }
     LaunchedEffect(Unit) {
         if (store.myPlan == null) store.loadMyPlan()
         if (store.plans.isEmpty()) store.loadPlans()
     }
 
-    // 原生外壳下由 SwiftUI 的系统 Action Sheet 呈现支付方式选择。
     val purchasePlan = store.purchaseTarget
-    if (purchasePlan != null && !NativeChromeMode.enabled) {
+    if (purchasePlan != null) {
         val plan = purchasePlan
         AlertDialog(
             onDismissRequest = { store.purchaseTarget = null },
@@ -987,11 +936,6 @@ fun PlanScreen(store: AppStore) {
 
 @Composable
 fun WalletScreen(store: AppStore) {
-    // 原生模式：钱包页由 SwiftUI 的 BillingView 绘制。
-    if (NativeChromeMode.enabled) {
-        Box(modifier = Modifier.fillMaxSize())
-        return
-    }
     Column(modifier = Modifier.fillMaxSize()) {
         NavBar("钱包", onBack = { store.back() })
         Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
@@ -1028,11 +972,6 @@ fun WalletScreen(store: AppStore) {
 
 @Composable
 fun OrdersScreen(store: AppStore) {
-    // 原生模式：订单页由 SwiftUI 的 BillingView 绘制。
-    if (NativeChromeMode.enabled) {
-        Box(modifier = Modifier.fillMaxSize())
-        return
-    }
     var filter by remember { mutableStateOf(0) }
 
     LaunchedEffect(Unit) {
@@ -1125,11 +1064,6 @@ private fun statusLabel(status: String): String = when (status) {
 
 @Composable
 fun AnnouncementsScreen(store: AppStore) {
-    // 原生模式：公告页由 SwiftUI 的 MiscView 绘制。
-    if (NativeChromeMode.enabled) {
-        Box(modifier = Modifier.fillMaxSize())
-        return
-    }
     LaunchedEffect(Unit) {
         if (store.announcements.isEmpty()) store.loadAnnouncements()
     }
@@ -1200,16 +1134,11 @@ private val workOrderCategories = listOf(
 
 @Composable
 fun WorkOrderScreen(store: AppStore) {
-    // 原生模式：工单中心由 SwiftUI 的 MiscView 绘制。
-    if (NativeChromeMode.enabled) {
-        Box(modifier = Modifier.fillMaxSize())
-        return
-    }
     LaunchedEffect(Unit) {
         if (store.workOrders.isEmpty()) store.loadWorkOrders()
     }
 
-    if (store.workOrderSubmitShown && !NativeChromeMode.enabled) {
+    if (store.workOrderSubmitShown) {
         SubmitWorkOrderDialog(
             onDismiss = { store.workOrderSubmitShown = false },
             onSubmit = { title, content, category ->
@@ -1350,11 +1279,6 @@ private fun SubmitWorkOrderDialog(
 
 @Composable
 fun ShareManagementScreen(store: AppStore) {
-    // 原生模式：分享管理由 SwiftUI 的 MiscView 绘制。
-    if (NativeChromeMode.enabled) {
-        Box(modifier = Modifier.fillMaxSize())
-        return
-    }
     val clipboard = LocalClipboardManager.current
 
     LaunchedEffect(Unit) {
@@ -1513,11 +1437,6 @@ fun SettingsScreen(store: AppStore) {
 
 @Composable
 fun AboutScreen(store: AppStore) {
-    // 原生模式：关于页由 SwiftUI 的 MiscView 绘制。
-    if (NativeChromeMode.enabled) {
-        Box(modifier = Modifier.fillMaxSize())
-        return
-    }
     Column(modifier = Modifier.fillMaxSize()) {
         NavBar("关于", onBack = { store.back() })
         Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
@@ -1583,11 +1502,6 @@ fun AboutScreen(store: AppStore) {
 
 @Composable
 fun OpenSourceScreen(store: AppStore) {
-    // 原生模式：开源致谢由 SwiftUI 的 MiscView 绘制。
-    if (NativeChromeMode.enabled) {
-        Box(modifier = Modifier.fillMaxSize())
-        return
-    }
     val items = listOf(
         "Kotlin" to "JetBrains · Apache-2.0",
         "Compose Multiplatform" to "JetBrains · Apache-2.0",
@@ -1628,11 +1542,6 @@ fun OpenSourceScreen(store: AppStore) {
 
 @Composable
 fun LegalScreen(store: AppStore, privacy: Boolean) {
-    // 原生模式：协议页由 SwiftUI 的 MiscView 绘制。
-    if (NativeChromeMode.enabled) {
-        Box(modifier = Modifier.fillMaxSize())
-        return
-    }
     val title = if (privacy) "隐私政策" else "用户服务协议"
     val paragraphs = if (privacy) {
         listOf(
@@ -1707,11 +1616,6 @@ fun LegalScreen(store: AppStore, privacy: Boolean) {
 
 @Composable
 fun PreviewScreen(store: AppStore) {
-    // 原生模式：预览页由 SwiftUI 的 MiscView 绘制。
-    if (NativeChromeMode.enabled) {
-        Box(modifier = Modifier.fillMaxSize())
-        return
-    }
     val file = store.previewFile
 
     Column(modifier = Modifier.fillMaxSize()) {

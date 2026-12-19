@@ -954,30 +954,14 @@ class AppStore(private val scope: CoroutineScope) {
 fun App() {
     val scope = rememberCoroutineScope()
     val store = remember { AppStore(scope) }
-    AppRoot(store = store, nativeChrome = false)
+    AppRoot(store = store)
 }
 
-/**
- * iOS 原生外壳模式：TabBar / 导航栏 / 面包屑 / FAB 由 SwiftUI 绘制，
- * Compose 只负责页面内容；[store] 来自 [ShellBridge]，两边共用同一份状态。
- */
 @Composable
-fun AppWithNativeChrome(store: AppStore) {
-    NativeChromeMode.enabled = true
-    AppRoot(store = store, nativeChrome = true)
-}
-
-/**
- * 单个次级页面的 Compose 根。
- *
- * SwiftUI 的 NavigationStack 每 push 一个路由就新建一个这样的宿主，
- * 标题与返回按钮由系统导航栏负责，所以这里不再绘制 Compose 导航栏。
- */
-@Composable
-fun AppPage(store: AppStore, routeKey: String) {
+private fun AppRoot(store: AppStore) {
     EdgeTheme(dark = store.darkTheme) {
-        when (routeFromKey(routeKey)) {
-            Route.Main -> Unit
+        when (store.route) {
+            Route.Main -> MainScreen(store)
             Route.Login -> LoginScreen(store)
             Route.Register -> RegisterScreen(store)
             Route.Plan -> PlanScreen(store)
@@ -993,50 +977,18 @@ fun AppPage(store: AppStore, routeKey: String) {
             Route.LegalPrivacy -> LegalScreen(store, privacy = true)
             Route.Preview -> PreviewScreen(store)
         }
-    }
-}
 
-@Composable
-private fun AppRoot(store: AppStore, nativeChrome: Boolean) {
-    EdgeTheme(dark = store.darkTheme) {
-        if (nativeChrome) {
-            // 原生外壳：所有次级路由都由 SwiftUI 的导航栈承载，Compose 根只画当前 Tab 的内容。
-            // 否则 push 动画期间根视图会先把同一个页面画一遍，看起来像「卡一下、跳了两次」。
-            MainContent(store)
-        } else {
-            when (store.route) {
-                Route.Main -> MainScreen(store)
-                Route.Login -> LoginScreen(store)
-                Route.Register -> RegisterScreen(store)
-                Route.Plan -> PlanScreen(store)
-                Route.Wallet -> WalletScreen(store)
-                Route.WorkOrder -> WorkOrderScreen(store)
-                Route.Announcements -> AnnouncementsScreen(store)
-                Route.ShareManagement -> ShareManagementScreen(store)
-                Route.Orders -> OrdersScreen(store)
-                Route.Settings -> SettingsScreen(store)
-                Route.About -> AboutScreen(store)
-                Route.Oss -> OpenSourceScreen(store)
-                Route.LegalAgreement -> LegalScreen(store, privacy = false)
-                Route.LegalPrivacy -> LegalScreen(store, privacy = true)
-                Route.Preview -> PreviewScreen(store)
-            }
-        }
-
-        // 原生外壳下提示弹窗由 SwiftUI 的 Alert 呈现，避免两套弹窗叠加。
-        if (!nativeChrome) {
-            store.actionMessage?.let { message ->
-                androidx.compose.material3.AlertDialog(
-                    onDismissRequest = { store.actionMessage = null },
-                    title = { androidx.compose.material3.Text("提示") },
-                    text = { androidx.compose.material3.Text(message) },
-                    confirmButton = {
-                        androidx.compose.material3.TextButton(
-                            onClick = { store.actionMessage = null },
-                        ) { androidx.compose.material3.Text("确定") }
-                    },
-                )
-            }
+        store.actionMessage?.let { message ->
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { store.actionMessage = null },
+                title = { androidx.compose.material3.Text("提示") },
+                text = { androidx.compose.material3.Text(message) },
+                confirmButton = {
+                    androidx.compose.material3.TextButton(
+                        onClick = { store.actionMessage = null },
+                    ) { androidx.compose.material3.Text("确定") }
+                },
+            )
         }
     }
 }
