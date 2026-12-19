@@ -1,6 +1,7 @@
 import SwiftUI
 import Combine
 import UIKit
+import ComposeApp
 
 /// 注册页：原生 `Form` + `TextField` / `SecureField`，验证码倒计时、焦点、键盘与失败提示全部跟随系统。
 struct NativeRegisterView: View {
