@@ -18,104 +18,11 @@ enum ShellColors {
     }
 }
 
-/// 底部 Tab 定义。图标全部用 Apple SF Symbols。
-struct ShellTab {
-    let label: String
-    let icon: String
-    let selectedIcon: String
-}
-
-let shellTabs: [ShellTab] = [
-    ShellTab(label: "首页", icon: "house", selectedIcon: "house.fill"),
-    ShellTab(label: "文件", icon: "folder", selectedIcon: "folder.fill"),
-    ShellTab(label: "传输", icon: "arrow.up.arrow.down", selectedIcon: "arrow.up.arrow.down"),
-    ShellTab(label: "我的", icon: "person.crop.circle", selectedIcon: "person.crop.circle.fill"),
-]
-
-/// 原生浮动胶囊 TabBar：真毛玻璃材质 + spring 选中动效。
-/// 原生浮动胶囊 TabBar。
+/// 文件页「加号」：系统 `Menu`，放在大标题右侧（和「文件」App 的加号一致）。
 ///
-/// 选中态是跟在手指后面滑动的胶囊（`matchedGeometryEffect`），
-/// 切换时带系统同款 spring + 选中触感，而不是「原地淡入淡出」。
-struct NativeTabBar: View {
-    let selectedIndex: Int
-    let isDark: Bool
-    let onSelect: (Int) -> Void
-
-    @Namespace private var selection
-
-    var body: some View {
-        HStack(spacing: 0) {
-            ForEach(0..<shellTabs.count, id: \.self) { index in
-                item(at: index)
-            }
-        }
-        .padding(5)
-        .frame(height: 54)
-        // 胶囊靠三层叠出来：毛玻璃底 → 顶部高光 → 白色描边，
-        // 再加一层投影，才看得出是「浮」在内容上面的，而不是贴在底部的横条。
-        .background {
-            ZStack {
-                Capsule(style: .continuous).fill(.ultraThinMaterial)
-                Capsule(style: .continuous).fill(
-                    LinearGradient(
-                        colors: isDark
-                            ? [Color.white.opacity(0.10), Color.white.opacity(0.02)]
-                            : [Color.white.opacity(0.55), Color.white.opacity(0.14)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                )
-            }
-        }
-        .overlay(
-            Capsule(style: .continuous)
-                .strokeBorder(isDark ? Color.white.opacity(0.16) : Color.white.opacity(0.70), lineWidth: 0.8)
-        )
-        .shadow(color: Color.black.opacity(isDark ? 0.55 : 0.13), radius: 18, x: 0, y: 8)
-        .animation(.spring(response: 0.38, dampingFraction: 0.86), value: selectedIndex)
-    }
-
-    private func item(at index: Int) -> some View {
-        let selected = index == selectedIndex
-        let tab = shellTabs[index]
-        return Button {
-            guard index != selectedIndex else { return }
-            UISelectionFeedbackGenerator().selectionChanged()
-            onSelect(index)
-        } label: {
-            VStack(spacing: 2) {
-                Image(systemName: selected ? tab.selectedIcon : tab.icon)
-                    .font(.system(size: 19, weight: selected ? .semibold : .regular))
-                Text(tab.label)
-                    .font(.system(size: 10, weight: selected ? .semibold : .regular))
-                    .lineLimit(1)
-            }
-            .frame(maxWidth: .infinity)
-            .frame(height: 44)
-            .background {
-                if selected {
-                    RoundedRectangle(cornerRadius: 20, style: .continuous)
-                        .fill(isDark ? Color.white.opacity(0.14) : Color.white)
-                        .shadow(
-                            color: Color.black.opacity(isDark ? 0.0 : 0.10),
-                            radius: 5,
-                            x: 0,
-                            y: 2
-                        )
-                        .matchedGeometryEffect(id: "tabSelection", in: selection)
-                }
-            }
-            .foregroundColor(selected ? ShellColors.label(isDark) : Color.secondary)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-}
-
-/// 文件页圆形加号按钮：点击弹出系统 `Menu`（和「文件」App 的加号一致），
-/// 不再自绘 sheet，也就没有那段奇怪的弹出动画。
-struct NativeFilesFab: View {
+/// 之前是浮在 TabBar 右边的大圆按钮，会和胶囊压边、层级也说不清；
+/// 挪进标题栏后由系统 Menu 弹窗接管，点击热区与动效都是原生的。
+struct NativeAddMenu: View {
     let onUpload: () -> Void
     let onCreateFolder: () -> Void
 
@@ -132,12 +39,9 @@ struct NativeFilesFab: View {
                 Label("新建文件夹", systemImage: "folder.badge.plus")
             }
         } label: {
-            Image(systemName: "plus")
-                .font(.system(size: 22, weight: .semibold))
-                .foregroundColor(.white)
-                .frame(width: 56, height: 56)
-                .background(Circle().fill(ShellColors.accent))
-                .shadow(color: Color.black.opacity(0.18), radius: 10, x: 0, y: 4)
+            Image(systemName: "plus.circle.fill")
+                .font(.system(size: 26))
+                .foregroundColor(ShellColors.accent)
         }
         .menuStyle(.button)
     }
@@ -239,6 +143,8 @@ struct NativeHeader: View {
     let breadcrumb: [String]
     let canGoUp: Bool
     let trailingTitle: String?
+    /// 右侧附加控件（目前只有文件页的加号 Menu）。
+    var trailingMenu: AnyView? = nil
     let onBack: () -> Void
     let onTrailing: () -> Void
 
@@ -249,6 +155,9 @@ struct NativeHeader: View {
                     .font(.system(size: 32, weight: .bold))
                     .foregroundColor(ShellColors.label(isDark))
                 Spacer()
+                if let trailingMenu = trailingMenu {
+                    trailingMenu
+                }
                 if let trailingTitle = trailingTitle {
                     Button(trailingTitle, action: onTrailing)
                         .font(.system(size: 15))

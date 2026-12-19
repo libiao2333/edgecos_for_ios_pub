@@ -14,6 +14,8 @@ struct MiscView: View {
     @State private var workOrders: WorkOrdersPayload?
     @State private var shares: SharesPayload?
     @State private var preview: PreviewPayload?
+    /// 正在查看的公告（非空时弹出完整正文）
+    @State private var announcementDetail: AnnouncementsPayload.Item?
 
     struct AnnouncementsPayload: Decodable {
         let items: [Item]
@@ -106,7 +108,9 @@ struct MiscView: View {
                 Section {
                     ForEach(announcements?.items ?? []) { item in
                         Button {
+                            // 先标记已读，再打开完整正文
                             ShellBridge.shared.readAnnouncement(id: item.id)
+                            announcementDetail = item
                         } label: {
                             VStack(alignment: .leading, spacing: 4) {
                                 HStack(spacing: 8) {
@@ -128,6 +132,13 @@ struct MiscView: View {
                                     .lineLimit(2)
                             }
                             .padding(.vertical, 2)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                            .overlay(alignment: .trailing) {
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundColor(Color(UIColor.tertiaryLabel))
+                            }
                         }
                         .buttonStyle(.plain)
                     }
@@ -138,6 +149,14 @@ struct MiscView: View {
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
         .refreshable { ShellBridge.shared.refreshAnnouncements() }
+        .sheet(item: $announcementDetail) { item in
+            AnnouncementDetailSheet(
+                title: item.title,
+                time: NativeFormatter.time(item.createdAt),
+                content: item.content,
+                isDark: shell.isDark
+            )
+        }
     }
 
     // MARK: - 工单
@@ -513,6 +532,44 @@ struct MiscView: View {
                 Text(message).font(.system(size: 13)).foregroundColor(.red)
             }
         }
+    }
+}
+
+/// 公告详情：完整正文，系统 sheet + 可滚动文本。
+private struct AnnouncementDetailSheet: View {
+    let title: String
+    let time: String
+    let content: String
+    let isDark: Bool
+
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(title)
+                        .font(.system(size: 20, weight: .bold))
+                    Text(time)
+                        .font(.system(size: 12))
+                        .foregroundColor(.secondary)
+                    Divider()
+                    Text(content)
+                        .font(.system(size: 15))
+                        .lineSpacing(4)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(20)
+            }
+            .navigationTitle("公告详情")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { dismiss() }
+                }
+            }
+        }
+        .preferredColorScheme(isDark ? .dark : .light)
     }
 }
 

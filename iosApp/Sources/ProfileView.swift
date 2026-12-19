@@ -9,8 +9,19 @@ struct ProfileView: View {
     @ObservedObject var shell: ShellModel
 
     @State private var payload: Payload?
+    /// 首页信封里的存储用量：账户卡里的「存储空间」用它，和原来首页那张卡是同一份数据。
+    @State private var homeQuota: HomeQuotaEnvelope?
     /// 首帧只触发一次网络刷新，之后靠 dataRevision 与下拉刷新。
     @State private var didLoad = false
+
+    struct HomeQuotaEnvelope: Decodable {
+        let quota: Quota?
+
+        struct Quota: Decodable {
+            let quota: String
+            let used: String
+        }
+    }
 
     struct Payload: Decodable {
         let user: User?
@@ -74,32 +85,42 @@ struct ProfileView: View {
 
                     Divider()
 
+                    // 套餐名与到期时间（没拿到 myPlan 就不显示，不再画骨架条）
                     if let me = payload?.me {
-                        VStack(alignment: .leading, spacing: 12) {
+                        HStack {
+                            Text(me.plan?.name ?? "未订阅")
+                                .font(.system(size: 16, weight: .semibold))
+                            Spacer()
+                            Text(expireText(me.expireTime))
+                                .font(.system(size: 12))
+                                .foregroundColor(.secondary)
+                        }
+                    }
+
+                    // 存储空间：原来在首页的那张卡，整体搬到账户卡里
+                    if let used = storageUsed, let total = storageTotal {
+                        VStack(alignment: .leading, spacing: 6) {
                             HStack {
-                                Text(me.plan?.name ?? "未订阅")
-                                    .font(.system(size: 16, weight: .semibold))
+                                Text("存储空间").font(.system(size: 13))
                                 Spacer()
-                                Text(expireText(me.expireTime))
+                                Text("\(NativeFormatter.bytes(used)) / \(NativeFormatter.bytes(total))")
                                     .font(.system(size: 12))
                                     .foregroundColor(.secondary)
                             }
-                            usageRow(label: "存储", used: me.used, total: me.quota, progress: storageRatio(me), color: ShellColors.accent)
-                            usageRow(label: "本月流量", used: me.monthlyTrafficUsed, total: me.trafficQuota, progress: trafficRatio(me), color: trafficColor(me))
+                            ProgressView(value: progress(used, total))
+                                .tint(progress(used, total) >= 0.9 ? ShellColors.red : ShellColors.accent)
                         }
-                    } else {
-                        // 还没拿到 myPlan 时画两条骨架，不要放「加载中…」这种占位文案。
-                        VStack(alignment: .leading, spacing: 10) {
-                            RoundedRectangle(cornerRadius: 4, style: .continuous)
-                                .fill(Color.secondary.opacity(0.12))
-                                .frame(width: 90, height: 14)
-                            RoundedRectangle(cornerRadius: 3, style: .continuous)
-                                .fill(Color.secondary.opacity(0.12))
-                                .frame(height: 6)
-                            RoundedRectangle(cornerRadius: 3, style: .continuous)
-                                .fill(Color.secondary.opacity(0.12))
-                                .frame(height: 6)
-                        }
+                    }
+
+                    // 本月流量（myPlan 里才有）
+                    if let me = payload?.me {
+                        usageRow(
+                            label: "本月流量",
+                            used: me.monthlyTrafficUsed,
+                            total: me.trafficQuota,
+                            progress: trafficRatio(me),
+                            color: trafficColor(me)
+                        )
                     }
                 }
                 .padding(.vertical, 2)
@@ -139,6 +160,8 @@ struct ProfileView: View {
             if !didLoad {
                 didLoad = true
                 ShellBridge.shared.refreshPlans()
+                // 存储用量来自首页那份配额，进「我的」时补拉一次
+                ShellBridge.shared.refreshHome()
             }
         }
         .onChange(of: shell.dataRevision) { _ in pull() }
@@ -146,6 +169,23 @@ struct ProfileView: View {
 
     private func pull() {
         payload = bridgeDecode(Payload.self, from: ShellBridge.shared.profileJson(), label: "profile")
+        homeQuota = bridgeDecode(HomeQuotaEnvelope.self, from: ShellBridge.shared.homeJson(), label: "home-quota")
+    }
+
+    /// 存储用量优先取套餐信息，拿不到就退回首页配额（两者是同一份用户配额）。
+    private var storageUsed: String? {
+        payload?.me?.used ?? homeQuota?.quota?.used
+    }
+
+    private var storageTotal: String? {
+        payload?.me?.quota ?? homeQuota?.quota?.quota
+    }
+
+    private func progress(_ used: String, _ total: String) -> Double {
+        let totalValue = Double(total) ?? 0
+        let usedValue = Double(used) ?? 0
+        guard totalValue > 0 else { return 0 }
+        return min(max(usedValue / totalValue, 0), 1)
     }
 
     private var avatarLetter: String {

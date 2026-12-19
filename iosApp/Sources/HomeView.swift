@@ -69,23 +69,7 @@ struct HomeView: View {
                 }
             }
 
-            Section("存储空间") {
-                if let quota = payload?.quota {
-                    VStack(alignment: .leading, spacing: 8) {
-                        ProgressView(value: usageRatio(quota))
-                            .tint(usageRatio(quota) >= 0.9 ? Color.red : ShellColors.accent)
-                        HStack {
-                            Text("已用 \(NativeFormatter.bytes(quota.used))")
-                            Spacer()
-                            Text("共 \(NativeFormatter.bytes(quota.quota))")
-                        }
-                        .font(.system(size: 13))
-                    }
-                } else {
-                    Text("暂无数据").foregroundColor(.secondary)
-                }
-            }
-
+            // 「存储空间」已整体搬到「我的」页账户卡里，首页只保留最近文件与概览。
             Section("概览") {
                 // 2×2 用 Grid 排，内部不再插分隔线：
                 // 之前是两个 HStack + 一条 Divider 当成 List 的三行，各带分隔线，拼出错位的横竖线。

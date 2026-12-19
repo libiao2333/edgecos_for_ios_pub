@@ -180,13 +180,28 @@ struct BillingView: View {
 
             Section {
                 HStack(spacing: 12) {
-                    Button("充值") { ShellBridge.shared.message(text: "钱包充值请在网页端完成") }
-                        .buttonStyle(.borderedProminent)
-                        .frame(maxWidth: .infinity)
-                    Button("提现") { ShellBridge.shared.message(text: "钱包提现在网页端完成") }
-                        .buttonStyle(.bordered)
-                        .frame(maxWidth: .infinity)
+                    // 宽度要均分：maxWidth 必须写在 Button 的 label 里，
+                    // 写在 Button 外面只会撑开外壳，胶囊底还是贴着文字。
+                    Button {
+                        ShellBridge.shared.message(text: "钱包充值请在网页端完成")
+                    } label: {
+                        Text("充值")
+                            .font(.system(size: 16, weight: .semibold))
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+
+                    Button {
+                        ShellBridge.shared.message(text: "钱包提现在网页端完成")
+                    } label: {
+                        Text("提现")
+                            .font(.system(size: 16, weight: .semibold))
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
                 }
+                .controlSize(.large)
+                .padding(.vertical, 4)
             }
 
             Section("交易记录") {

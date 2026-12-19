@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import UserNotifications
 import ComposeApp
 
 /// 订阅 [ShellBridge] 的状态，驱动原生外壳重绘。
@@ -119,45 +120,21 @@ struct AppShell: View {
     @State private var showsFolderAlert = false
     @State private var folderName = ""
     @State private var showsLoginPrompt = false
-    private let tabBarHeight: CGFloat = 54
-    private let tabBarContentGap: CGFloat = 8
-
     /// Large Title 52 + 顶部留白 2；文件页再加面包屑 32。
     private var headerHeight: CGFloat {
         shell.selectedTab == 1 ? 86 : 54
     }
 
-    /// 胶囊底边离屏幕底边的距离：比系统安全区再往下压 13pt，视觉上贴底。
-    private func barBottomInset(_ insets: EdgeInsets) -> CGFloat {
-        max(10, insets.bottom - 13)
-    }
-
-    /// 原生页面底部要预留的高度。
-    ///
-    /// 页面本身已经位于安全区内（ZStack 的下边界就是安全区底），而胶囊是压在安全区里的，
-    /// 所以这里要把「胶囊高度 + 贴底距离」减去已经存在的那段安全区，避免底部多出一条空白。
-    private func listBottomInset(_ insets: EdgeInsets) -> CGFloat {
-        let occupied = barBottomInset(insets) + tabBarHeight + tabBarContentGap
-        return max(0, occupied - insets.bottom)
-    }
-
     /// 把外壳占用的高度回传给 Compose，由 Compose 自己在内容区留白。
     ///
-    /// Compose 根是全屏铺满的，坐标从屏幕最顶端算起，所以必须把状态栏算进去，
-    /// 底部则用「胶囊实际占用的高度」，避免内容被 TabBar 压住。
+    /// 底部一律交给系统 TabBar：原生 TabView 会把 tab bar 高度算进 safeArea，
+    /// 再补 padding 反而会在底部堆出一条空白。
     private func pushInsets(_ insets: EdgeInsets) {
         let top = shell.isMainRoute ? insets.top + headerHeight : 0
-        // 悬浮 TabBar 不占内容空间：内容可以滑到胶囊底下（毛玻璃会透出内容），
-        // 只在底部留一点点呼吸位即可，否则文件页会看到一大条空白。
-        let bottom = shell.isMainRoute ? tabBarContentGap : 0
-        // 滚动内容额外留出胶囊高度，最后一行仍能滑到胶囊上方
-        let listBottom = shell.isMainRoute
-            ? barBottomInset(insets) + tabBarHeight + tabBarContentGap
-            : 0
         ShellBridge.shared.setInsets(
             top: Double(top),
-            bottom: Double(bottom),
-            listBottom: Double(listBottom)
+            bottom: 0,
+            listBottom: 0
         )
     }
 
@@ -264,7 +241,6 @@ struct AppShell: View {
             if shell.showsNativeWelcome {
                 NativeWelcomeView(isDark: shell.isDark)
                     .ignoresSafeArea(edges: .bottom)
-                    .padding(.bottom, insets.bottom + tabBarHeight + tabBarContentGap)
             }
 
             // 冷启动用 Cookie 恢复登录态时先转个圈，避免闪一下欢迎页
@@ -278,27 +254,31 @@ struct AppShell: View {
             // Compose 那一层在这三个 Tab 上只留一个空 Box。
             // 顶部让出大标题（文件页还有面包屑），底部让出悬浮胶囊，物理上不遮挡。
             if shell.isMainRoute && shell.isLoggedIn && !shell.isRestoringSession {
-                // 四个 Tab 用分页 TabView 承载：左右滑动切页是系统手势，
-                // 自带跟手位移与回弹，比自己在 List 上挂 DragGesture 可靠
-                // （List 内部是 UIScrollView，外层手势基本抢不到横向拖动）。
+                // 底部导航改回系统 TabView + .tabItem：
+                // 条子、毛玻璃、选中态、图标文字排布、点击热区全部由 UIKit 画
+                // （iOS 26 上就是系统自带的液态玻璃浮动条），不再自绘胶囊，
+                // 也就没有「加号压着胶囊边」这种层级 bug。
+                // 代价：系统 TabBar 不支持左右滑动切页（这是原生行为）。
                 TabView(selection: tabSelection) {
-                    page(HomeView(shell: shell), topExtra: 0, insets: insets).tag(0)
-                    // 文件页多一条面包屑，单独让出 32pt；按页固定，滑动过程中不会跟着变高变矮
-                    page(FilesView(shell: shell), topExtra: 32, insets: insets).tag(1)
-                    page(TransferView(shell: shell), topExtra: 0, insets: insets).tag(2)
-                    page(ProfileView(shell: shell), topExtra: 0, insets: insets).tag(3)
+                    tabPage(HomeView(shell: shell), topExtra: 0)
+                        .tabItem { Label("首页", systemImage: "house.fill") }
+                        .tag(0)
+                    // 文件页多一条面包屑，单独让出 32pt
+                    tabPage(FilesView(shell: shell), topExtra: 32)
+                        .tabItem { Label("文件", systemImage: "folder.fill") }
+                        .tag(1)
+                    tabPage(TransferView(shell: shell), topExtra: 0)
+                        .tabItem { Label("传输", systemImage: "arrow.up.arrow.down") }
+                        .tag(2)
+                    tabPage(ProfileView(shell: shell), topExtra: 0)
+                        .tabItem { Label("我的", systemImage: "person.crop.circle.fill") }
+                        .tag(3)
                 }
-                .tabViewStyle(.page(indexDisplayMode: .never))
+                .tint(ShellColors.accent)
             }
 
             if shell.isMainRoute {
                 header
-                VStack(spacing: 0) {
-                    Spacer(minLength: 0)
-                    bottomBar(insets)
-                }
-                // 胶囊压到底部安全区里，视觉贴底
-                .ignoresSafeArea(.container, edges: .bottom)
             }
         }
         .alert("需要登录", isPresented: $showsLoginPrompt) {
@@ -309,20 +289,15 @@ struct AppShell: View {
         }
     }
 
-    /// 给每个 Tab 页补上顶部/底部安全区。
+    /// 给每个 Tab 页补上顶部高度。
     ///
-    /// 关键点：不能用外层 `.padding` 去"让开"导航栏和 TabBar —— 那等于把页面物理裁掉一截，
-    /// 内容滚到边界就被切平，导航栏永远浮不起来（这就是之前"层级没生效"的根因）。
-    /// 改成页面内部的 safeAreaInset：滚动视图的 frame 仍然铺满全屏，只是内容初始位置往下推，
-    /// 于是往下滚时内容会从毛玻璃 header 和胶囊 TabBar 底下穿过去，玻璃才有东西可以透。
-    private func page<Content: View>(_ content: Content, topExtra: CGFloat, insets: EdgeInsets) -> some View {
-        content
-            .safeAreaInset(edge: .top, spacing: 0) {
-                Color.clear.frame(height: 54 + topExtra)
-            }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                Color.clear.frame(height: listBottomInset(insets))
-            }
+    /// 用页面内部的 safeAreaInset（不是外层 padding）：滚动视图的 frame 仍然铺满全屏，
+    /// 内容会从自定义大标题底下穿过去，玻璃才有东西可以透。
+    /// 底部不再做任何预留 —— 系统 TabBar 自己占安全区。
+    private func tabPage<Content: View>(_ content: Content, topExtra: CGFloat) -> some View {
+        content.safeAreaInset(edge: .top, spacing: 0) {
+            Color.clear.frame(height: 54 + topExtra)
+        }
     }
 
     /// 分页 TabView 的选择绑定：滑动与点 TabBar 都走这里，登录校验也在这里拦。
@@ -348,36 +323,18 @@ struct AppShell: View {
             breadcrumb: shell.breadcrumb,
             canGoUp: shell.canGoUp,
             trailingTitle: shell.selectedTab == 2 && shell.hasFinishedTransfers ? "清除已完成" : nil,
+            // 加号从底部 FAB 挪到大标题右侧（系统 Menu），和「文件」App 一致
+            trailingMenu: shell.selectedTab == 1 && shell.isLoggedIn
+                ? AnyView(
+                    NativeAddMenu(
+                        onUpload: { ShellBridge.shared.pickAndUpload() },
+                        onCreateFolder: { showsFolderAlert = true }
+                    )
+                )
+                : nil,
             onBack: { ShellBridge.shared.goUp() },
             onTrailing: { ShellBridge.shared.clearFinished() }
         )
-    }
-
-    private func bottomBar(_ insets: EdgeInsets) -> some View {
-        HStack(spacing: 8) {
-            NativeTabBar(
-                selectedIndex: shell.selectedTab,
-                isDark: shell.isDark,
-                onSelect: { index in
-                    if index != 0 && !shell.isLoggedIn {
-                        showsLoginPrompt = true
-                    } else {
-                        ShellBridge.shared.selectTab(index: Int32(index))
-                    }
-                }
-            )
-
-            if shell.selectedTab == 1 && shell.isLoggedIn {
-                NativeFilesFab(
-                    onUpload: { ShellBridge.shared.pickAndUpload() },
-                    onCreateFolder: { showsFolderAlert = true }
-                )
-                .transition(.scale(scale: 0.6).combined(with: .opacity))
-            }
-        }
-        .padding(.horizontal, 20)
-        .padding(.bottom, barBottomInset(insets))
-        .animation(.spring(response: 0.38, dampingFraction: 0.86), value: shell.selectedTab)
     }
 
     // MARK: - 次级页面
@@ -532,9 +489,8 @@ struct NativeSettingsView: View {
                 }
 
                 Section("通知") {
-                    row("通知权限", systemImage: "bell.fill", value: "跟随系统") {
-                        ShellBridge.shared.message(text: "请在系统设置中管理 EdgeCOS 的通知权限")
-                    }
+                    // 走系统权限流程：未决定时弹系统授权框，已决定时跳到系统设置页
+                    NotificationPermissionRow(isDark: shell.isDark)
                 }
 
                 Section("账号") {
@@ -549,20 +505,11 @@ struct NativeSettingsView: View {
                     }
                 }
 
-                // 关于 / 开源致谢 / 用户协议 / 隐私政策：从「我的」整组搬过来，
-                // 归到设置页的「关于」分组里，文案和图标与「我的」的入口保持同一套。
+                // 只留「关于」：致谢 / 协议 / 隐私政策在「关于」页里已经有了，
+                // 两处入口重复，列表也显得啰嗦。
                 Section("关于") {
                     row("关于", systemImage: "info.circle.fill") {
                         ShellBridge.shared.openRoute(key: "about")
-                    }
-                    row("开源致谢", systemImage: "heart.fill") {
-                        ShellBridge.shared.openRoute(key: "oss")
-                    }
-                    row("用户协议", systemImage: "doc.text.fill") {
-                        ShellBridge.shared.openRoute(key: "legal-agreement")
-                    }
-                    row("隐私政策", systemImage: "hand.raised.fill") {
-                        ShellBridge.shared.openRoute(key: "legal-privacy")
                     }
                 }
 
@@ -601,6 +548,67 @@ struct NativeSettingsView: View {
                     .foregroundColor(Color(uiColor: .tertiaryLabel))
             }
         }
+    }
+}
+
+/// 通知权限行：查询 `UNUserNotificationCenter` 真实状态，点击走系统流程。
+///
+/// - 未请求过：弹系统授权框（`requestAuthorization`）
+/// - 已拒绝 / 已允许：跳 `UIApplication.openSettingsURLString`（系统设置里的本 App 页）
+/// 回到前台时重新读一次状态，避免在设置里改完回来还显示旧值。
+struct NotificationPermissionRow: View {
+    let isDark: Bool
+
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var status: UNAuthorizationStatus = .notDetermined
+
+    var body: some View {
+        Button(action: handleTap) {
+            HStack(spacing: 12) {
+                Image(systemName: "bell.fill")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundColor(ShellColors.accent)
+                    .frame(width: 26)
+                Text("通知")
+                    .foregroundColor(ShellColors.label(isDark))
+                Spacer()
+                Text(statusText)
+                    .foregroundColor(.secondary)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(Color(uiColor: .tertiaryLabel))
+            }
+        }
+        .onAppear(perform: refreshStatus)
+        .onChange(of: scenePhase) { phase in
+            if phase == .active { refreshStatus() }
+        }
+    }
+
+    private var statusText: String {
+        switch status {
+        case .authorized, .provisional, .ephemeral: return "已开启"
+        case .denied: return "已关闭"
+        case .notDetermined: return "未设置"
+        @unknown default: return "未设置"
+        }
+    }
+
+    private func refreshStatus() {
+        UNUserNotificationCenter.current().getNotificationSettings { settings in
+            DispatchQueue.main.async { status = settings.authorizationStatus }
+        }
+    }
+
+    private func handleTap() {
+        if status == .notDetermined {
+            UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .badge, .sound]) { _, _ in
+                refreshStatus()
+            }
+            return
+        }
+        guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+        UIApplication.shared.open(url)
     }
 }
 
