@@ -15,6 +15,11 @@ import com.edgecos.mobileapp.shared.dto.FileNodeDto
 import com.edgecos.mobileapp.shared.dto.FileSummaryDto
 import com.edgecos.mobileapp.shared.dto.LoginRequest
 import com.edgecos.mobileapp.shared.dto.MkdirRequest
+import com.edgecos.mobileapp.shared.dto.MultipartAbortRequest
+import com.edgecos.mobileapp.shared.dto.MultipartCompleteRequest
+import com.edgecos.mobileapp.shared.dto.MultipartInitRequest
+import com.edgecos.mobileapp.shared.dto.MultipartPart
+import com.edgecos.mobileapp.shared.dto.MultipartUrlsRequest
 import com.edgecos.mobileapp.shared.dto.MyPlanResponse
 import com.edgecos.mobileapp.shared.dto.OrderDto
 import com.edgecos.mobileapp.shared.dto.OrdersResponse
@@ -30,9 +35,19 @@ import com.edgecos.mobileapp.shared.dto.WorkOrderReplyRequest
 import com.edgecos.mobileapp.shared.dto.WorkOrderSubmitRequest
 import com.edgecos.mobileapp.domain.error.EdgeError
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+/** >100MB 走分片上传；阈值与 API 契约一致。 */
+private const val MULTIPART_THRESHOLD = 100L * 1024 * 1024
+
+/** 分片大小：8MB。 */
+private const val MULTIPART_PART_SIZE = 8 * 1024 * 1024
+
+/** 单次取分片地址的批次上限。 */
+private const val MULTIPART_URL_BATCH = 100
 
 /** 与 Android `RootNav` 的次级路由一一对应。 */
 enum class Route {
@@ -235,6 +250,12 @@ class AppStore(private val scope: CoroutineScope) {
      * `confirmationDialog`（系统支付方式选择）消费。
      */
     var purchaseTarget by mutableStateOf<PlanDto?>(null)
+
+    /** 覆盖确认弹窗：待确认覆盖的文件名；null 表示无弹窗。 */
+    var uploadConflictName by mutableStateOf<String?>(null)
+        private set
+
+    private var uploadConflictDecision: CompletableDeferred<Boolean>? = null
 
     // ---------- 传输任务 ----------
     var transferTasks by mutableStateOf<List<TransferTask>>(emptyList())
@@ -478,28 +499,29 @@ class AppStore(private val scope: CoroutineScope) {
 
     // ==================== 上传 ====================
 
-    /** 打开系统文件选择器并上传到当前目录。 */
+    /** 打开系统文件选择器（多选）并上传到当前目录，单文件失败不影响后续文件。 */
     fun pickAndUpload() {
         if (user == null) {
             actionMessage = "请先登录"
             return
         }
         scope.launch {
-            val picked = try {
-                pickFileForUpload()
+            val files = try {
+                pickFilesForUpload()
             } catch (e: Throwable) {
                 actionMessage = describeError(e)
-                null
-            } ?: return@launch
-            upload(picked)
+                emptyList()
+            }
+            files.forEach { uploadFile(it) }
         }
     }
 
-    /** 上传流程与 Android `Uploader` 一致：秒传判断 → OSS 直传 → 完成回调。 */
-    private fun upload(picked: PickedFile) {
-        val size = picked.bytes.size.toLong()
+    /** 上传流程：冲突检查 → 流式直传（≤100MB）或分片上传（>100MB）→ 完成回调。 */
+    private fun uploadFile(picked: PickedFile) {
+        val size = picked.size
         if (size <= 0L) {
             actionMessage = "无法读取文件"
+            picked.cleanup()
             return
         }
         val targetPath = currentPath
@@ -513,40 +535,200 @@ class AppStore(private val scope: CoroutineScope) {
 
         scope.launch {
             try {
-                val hash = "sha256:${sha256Hex(picked.bytes)}:$size"
-                val token = api.getUploadToken(picked.name, size, targetPath, hash, overwrite = false)
-                if (token.instant) {
-                    api.uploadInstantComplete(
-                        UploadInstantCompleteRequest(picked.name, targetPath, size, hash),
-                    )
-                    task.progress = 1f
-                } else {
-                    val putUrl = token.url ?: error("服务端未返回上传地址")
-                    api.uploadRaw(putUrl, picked.bytes) { sent, total ->
-                        if (total > 0L) {
-                            task.progress = (sent.toFloat() / total.toFloat()).coerceIn(0f, 1f)
-                        }
+                task.status = TransferStatus.Running
+                val hash = "sha256:${sha256HexStream(size, picked.readChunk)}:$size"
+
+                // 上传前冲突检查：同名文件夹直接失败；同名文件弹系统确认询问是否覆盖。
+                val conflict = api.checkUploadConflict(picked.name, targetPath)
+                var overwrite = false
+                if (conflict.exists) {
+                    if (conflict.isFolder) {
+                        task.status = TransferStatus.Failed
+                        task.message = "已存在同名文件夹，无法上传"
+                        actionMessage = "已存在同名文件夹，无法上传"
+                        return@launch
                     }
-                    val key = token.key ?: error("服务端未返回 OSS key")
-                    api.uploadComplete(
-                        UploadCompleteRequest(
-                            key = key,
-                            filename = picked.name,
-                            path = targetPath,
-                            size = size,
-                            hash = hash,
-                        ),
-                    )
-                    task.progress = 1f
+                    val confirmed = askOverwrite(picked.name)
+                    if (!confirmed) {
+                        task.status = TransferStatus.Failed
+                        task.message = "已取消上传"
+                        return@launch
+                    }
+                    overwrite = true
                 }
+
+                if (size > MULTIPART_THRESHOLD) {
+                    uploadMultipart(picked, task, targetPath, size, hash, overwrite)
+                } else {
+                    uploadSingle(picked, task, targetPath, size, hash, overwrite)
+                }
+                task.progress = 1f
                 task.status = TransferStatus.Success
                 loadFiles(targetPath)
                 loadHome()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Throwable) {
                 task.status = TransferStatus.Failed
                 task.message = describeError(e)
+            } finally {
+                picked.cleanup()
             }
         }
+    }
+
+    /** ≤100MB：拿 Token → 流式 PUT 到 OSS → 完成回调。 */
+    private suspend fun uploadSingle(
+        picked: PickedFile,
+        task: TransferTask,
+        targetPath: String,
+        size: Long,
+        hash: String,
+        overwrite: Boolean,
+    ) {
+        val token = api.getUploadToken(picked.name, size, targetPath, hash, overwrite)
+        if (token.instant) {
+            api.uploadInstantComplete(
+                UploadInstantCompleteRequest(picked.name, targetPath, size, hash, overwrite),
+            )
+            return
+        }
+        val putUrl = token.url ?: error("服务端未返回上传地址")
+        val key = token.key ?: error("服务端未返回 OSS key")
+        api.uploadStream(
+            putUrl = putUrl,
+            size = size,
+            contentType = guessContentType(picked.name),
+            onProgress = { sent, total ->
+                if (total > 0L) {
+                    task.progress = (sent.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+                }
+            },
+            readChunk = picked.readChunk,
+        )
+        api.uploadComplete(
+            UploadCompleteRequest(key, picked.name, targetPath, size, hash, overwrite),
+        )
+    }
+
+    /** >100MB：初始化分片 → 分批取地址 → 逐片上传 → 合并 → 完成回调。 */
+    private suspend fun uploadMultipart(
+        picked: PickedFile,
+        task: TransferTask,
+        targetPath: String,
+        size: Long,
+        hash: String,
+        overwrite: Boolean,
+    ) {
+        val init = api.multipartInit(
+            MultipartInitRequest(picked.name, size, targetPath, hash, overwrite),
+        )
+        if (init.instant) {
+            api.uploadInstantComplete(
+                UploadInstantCompleteRequest(picked.name, targetPath, size, hash, overwrite),
+            )
+            return
+        }
+        val uploadId = init.uploadId ?: error("服务端未返回分片上传 ID")
+        val key = init.key ?: error("服务端未返回 OSS key")
+
+        val partSize = MULTIPART_PART_SIZE
+        val partCount = ((size + partSize - 1) / partSize).toInt()
+        val parts = mutableListOf<MultipartPart>()
+        var completedBytes = 0L
+
+        try {
+            var partIndex = 1
+            while (partIndex <= partCount) {
+                val batchEnd = minOf(partIndex + MULTIPART_URL_BATCH - 1, partCount)
+                val batch = (partIndex..batchEnd).toList()
+                val urls = api.multipartUrls(MultipartUrlsRequest(uploadId, key, batch))
+                for (number in batch) {
+                    val url = urls.urls[number.toString()] ?: error("服务端未返回分片 $number 的上传地址")
+                    val offset = (number - 1).toLong() * partSize
+                    val length = minOf(partSize, size - offset).toInt()
+                    val partBytes = readSlice(picked.readChunk, offset, length)
+                    val etag = api.uploadRawWithEtag(url, partBytes, onProgress = { sent, total ->
+                        val within = if (total > 0L) sent.toFloat() / total.toFloat() else 0f
+                        task.progress = ((completedBytes + within * partBytes.size) / size)
+                            .toFloat().coerceIn(0f, 1f)
+                    })
+                    if (!etag.isNullOrEmpty()) {
+                        parts.add(MultipartPart(ETag = etag, PartNumber = number))
+                    }
+                    completedBytes += length
+                }
+                partIndex = batchEnd + 1
+            }
+            api.multipartComplete(MultipartCompleteRequest(uploadId, key, parts.ifEmpty { null }))
+        } catch (e: Throwable) {
+            runCatching { api.multipartAbort(MultipartAbortRequest(uploadId, key)) }
+            throw e
+        }
+        api.uploadComplete(
+            UploadCompleteRequest(key, picked.name, targetPath, size, hash, overwrite),
+        )
+    }
+
+    /** 把一个分片从流式来源读满；读不足时按实际长度返回。 */
+    private suspend fun readSlice(
+        readChunk: suspend (offset: Long, maxLength: Int) -> ByteArray?,
+        offset: Long,
+        length: Int,
+    ): ByteArray {
+        val out = ByteArray(length)
+        var filled = 0
+        var current = offset
+        while (filled < length) {
+            val chunk = readChunk(current, length - filled) ?: break
+            if (chunk.isEmpty()) break
+            val take = minOf(chunk.size, length - filled)
+            chunk.copyInto(out, filled, 0, take)
+            filled += take
+            current += take
+        }
+        return if (filled == length) out else out.copyOf(filled)
+    }
+
+    /** 按扩展名猜 ContentType；不确定时回退二进制流。 */
+    private fun guessContentType(name: String): String {
+        val ext = name.substringAfterLast('.', "").lowercase()
+        return when (ext) {
+            "jpg", "jpeg" -> "image/jpeg"
+            "png" -> "image/png"
+            "gif" -> "image/gif"
+            "webp" -> "image/webp"
+            "heic" -> "image/heic"
+            "bmp" -> "image/bmp"
+            "svg" -> "image/svg+xml"
+            "mp4" -> "video/mp4"
+            "mov" -> "video/quicktime"
+            "webm" -> "video/webm"
+            "mp3" -> "audio/mpeg"
+            "wav" -> "audio/wav"
+            "flac" -> "audio/flac"
+            "m4a" -> "audio/mp4"
+            "pdf" -> "application/pdf"
+            "zip" -> "application/zip"
+            "txt", "md" -> "text/plain; charset=utf-8"
+            else -> "application/octet-stream"
+        }
+    }
+
+    /** 向 SwiftUI 询问是否覆盖同名文件；挂起等待用户在系统弹窗里选择。 */
+    private suspend fun askOverwrite(name: String): Boolean {
+        uploadConflictName = name
+        val decision = CompletableDeferred<Boolean>()
+        uploadConflictDecision = decision
+        val result = decision.await()
+        uploadConflictName = null
+        uploadConflictDecision = null
+        return result
+    }
+
+    /** SwiftUI 弹窗回调：确认是否覆盖原文件。 */
+    fun confirmUploadConflict(overwrite: Boolean) {
+        uploadConflictDecision?.complete(overwrite)
     }
 
     fun clearFinishedTransfers() {

@@ -6,18 +6,24 @@ import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.usePinned
 import kotlinx.coroutines.suspendCancellableCoroutine
-import platform.Foundation.NSData
 import platform.Foundation.NSURL
-import platform.Foundation.dataWithContentsOfURL
+import platform.UIKit.UIApplication
+import platform.UIKit.UIViewController
+import platform.UIKit.UIDocumentPickerDelegateProtocol
+import platform.UIKit.UIDocumentPickerViewController
+import platform.UIKit.UIWindowScene
 import platform.UIKit.UIImage
 import platform.UIKit.UIImagePNGRepresentation
 import platform.UIKit.UIImageSymbolConfiguration
-import platform.UIKit.UIApplication
-import platform.UIKit.UIDocumentPickerDelegateProtocol
-import platform.UIKit.UIDocumentPickerViewController
 import platform.UniformTypeIdentifiers.UTTypeData
 import platform.darwin.NSObject
-import platform.posix.memcpy
+import platform.posix.SEEK_END
+import platform.posix.SEEK_SET
+import platform.posix.fclose
+import platform.posix.fopen
+import platform.posix.fread
+import platform.posix.fseek
+import platform.posix.ftell
 import kotlin.coroutines.resume
 
 actual fun openExternalUrl(url: String) {
@@ -31,10 +37,36 @@ actual fun openExternalUrl(url: String) {
  */
 private var activePickerDelegate: NSObject? = null
 
-actual suspend fun pickFileForUpload(): PickedFile? = suspendCancellableCoroutine { continuation ->
-    val presenter = UIApplication.sharedApplication.keyWindow?.rootViewController
+/**
+ * 找到当前最顶层的呈现控制器。
+ *
+ * 主路径走 `connectedScenes` → `UIWindowScene` → key window 取 rootViewController，
+ * 再沿 `presentedViewController` 逐层取到最顶层；`keyWindow` 仅作兜底。
+ */
+private fun topMostPresenter(): UIViewController? {
+    var root: UIViewController? = null
+    val scenes = UIApplication.sharedApplication.connectedScenes
+    scenes?.forEach { scene ->
+        val windowScene = scene as? UIWindowScene ?: return@forEach
+        windowScene.windows?.forEach { window ->
+            if (window.isKeyWindow) root = window.rootViewController
+        }
+    }
+    if (root == null) {
+        root = UIApplication.sharedApplication.keyWindow?.rootViewController
+    }
+    var top = root
+    while (true) {
+        val presented = top?.presentedViewController ?: break
+        top = presented
+    }
+    return top
+}
+
+actual suspend fun pickFilesForUpload(): List<PickedFile> = suspendCancellableCoroutine { continuation ->
+    val presenter = topMostPresenter()
     if (presenter == null) {
-        continuation.resume(null)
+        continuation.resume(emptyList())
         return@suspendCancellableCoroutine
     }
 
@@ -44,18 +76,14 @@ actual suspend fun pickFileForUpload(): PickedFile? = suspendCancellableCoroutin
             didPickDocumentsAtURLs: List<*>,
         ) {
             activePickerDelegate = null
-            val url = didPickDocumentsAtURLs.firstOrNull() as? NSURL
-            val data = url?.let { NSData.dataWithContentsOfURL(it) }
-            if (url == null || data == null) {
-                continuation.resume(null)
-                return
-            }
-            continuation.resume(PickedFile(url.lastPathComponent ?: "file", data.toByteArray()))
+            val urls = didPickDocumentsAtURLs.filterIsInstance<NSURL>()
+            val picked = urls.mapNotNull { openPickedFile(it) }
+            continuation.resume(picked)
         }
 
         override fun documentPickerWasCancelled(controller: UIDocumentPickerViewController) {
             activePickerDelegate = null
-            continuation.resume(null)
+            continuation.resume(emptyList())
         }
     }
     activePickerDelegate = delegate
@@ -64,19 +92,48 @@ actual suspend fun pickFileForUpload(): PickedFile? = suspendCancellableCoroutin
         forOpeningContentTypes = listOf(UTTypeData),
         asCopy = true,
     )
+    picker.allowsMultipleSelection = true
     picker.delegate = delegate
     presenter.presentViewController(picker, animated = true, completion = null)
 }
 
+/**
+ * 以 POSIX 句柄打开选中文件，构造按偏移读取的 [PickedFile]。
+ *
+ * 不走 `NSData.dataWithContentsOfURL`（整文件进内存）；读 / 关句柄都在
+ * [PickedFile.readChunk] 与 [PickedFile.cleanup] 里按需进行。
+ */
 @OptIn(ExperimentalForeignApi::class)
-private fun NSData.toByteArray(): ByteArray {
-    val size = length.toInt()
-    if (size == 0) return ByteArray(0)
-    val result = ByteArray(size)
-    result.usePinned { pinned ->
-        memcpy(pinned.addressOf(0), bytes, length)
+private fun openPickedFile(url: NSURL): PickedFile? {
+    val path = url.path ?: return null
+    val handle = fopen(path, "rb") ?: return null
+
+    fseek(handle, 0, SEEK_END)
+    val end = ftell(handle)
+    fseek(handle, 0, SEEK_SET)
+    if (end < 0L) {
+        fclose(handle)
+        return null
     }
-    return result
+    val size = end
+
+    var closed = false
+    val readChunk: suspend (offset: Long, maxLength: Int) -> ByteArray? = { offset, maxLength ->
+        if (closed) return@suspend null
+        fseek(handle, offset, SEEK_SET)
+        val buffer = ByteArray(maxLength)
+        val read = buffer.usePinned { pinned ->
+            fread(pinned.addressOf(0), 1UL, maxLength.toULong(), handle).toLong()
+        }
+        if (read <= 0L) null else buffer.copyOf(read.toInt())
+    }
+    val cleanup: () -> Unit = {
+        if (!closed) {
+            closed = true
+            fclose(handle)
+        }
+    }
+    return PickedFile(url.lastPathComponent ?: "file", size, readChunk, cleanup)
 }
 
 /**

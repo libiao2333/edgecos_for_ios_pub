@@ -11,14 +11,24 @@ actual fun openExternalUrl(url: String) {
     }
 }
 
-actual suspend fun pickFileForUpload(): PickedFile? = withContext(Dispatchers.IO) {
+actual suspend fun pickFilesForUpload(): List<PickedFile> = withContext(Dispatchers.IO) {
     val chooser = JFileChooser().apply {
         dialogTitle = "选择要上传的文件"
-        isMultiSelectionEnabled = false
+        isMultiSelectionEnabled = true
     }
-    if (chooser.showOpenDialog(null) != JFileChooser.APPROVE_OPTION) return@withContext null
-    val file = chooser.selectedFile ?: return@withContext null
-    PickedFile(name = file.name, bytes = file.readBytes())
+    if (chooser.showOpenDialog(null) != JFileChooser.APPROVE_OPTION) return@withContext emptyList()
+    val files = chooser.selectedFiles ?: return@withContext emptyList()
+    files.map { file ->
+        val bytes = file.readBytes()
+        val size = bytes.size.toLong()
+        val readChunk: suspend (offset: Long, maxLength: Int) -> ByteArray? = { offset, maxLength ->
+            if (offset >= size) return@suspend null
+            val start = offset.toInt()
+            val end = minOf(start + maxLength, bytes.size)
+            bytes.copyOfRange(start, end)
+        }
+        PickedFile(name = file.name, size = size, readChunk = readChunk)
+    }
 }
 
 /** 桌面端没有 SF Symbols，返回 null 由调用方回退到 Material 图标。 */

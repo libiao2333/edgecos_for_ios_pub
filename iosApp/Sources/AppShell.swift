@@ -24,6 +24,7 @@ final class ShellModel: ObservableObject {
     @Published var hasPurchaseTarget: Bool = false
     @Published var purchaseTitle: String = ""
     @Published var purchaseSubtitle: String = ""
+    @Published var uploadConflictName: String = ""
     @Published var previewLine: String = "每次询问"
     @Published var downloadLine: String = "每次询问"
     @Published var showsNativeWelcome: Bool = false
@@ -69,6 +70,7 @@ final class ShellModel: ObservableObject {
         hasPurchaseTarget = state.hasPurchaseTarget
         purchaseTitle = state.purchaseTitle
         purchaseSubtitle = state.purchaseSubtitle
+        uploadConflictName = state.uploadConflictName
         previewLine = state.previewLine
         downloadLine = state.downloadLine
         showsNativeWelcome = state.showsNativeWelcome
@@ -169,6 +171,18 @@ struct AppShell: View {
         )
     }
 
+    private var uploadConflictPresented: Binding<Bool> {
+        Binding(
+            get: { !shell.uploadConflictName.isEmpty },
+            set: { shown in
+                // 系统直接 dismiss（未点按钮）时也要补发取消，避免 Kotlin 协程永久挂起。
+                if !shown && !shell.uploadConflictName.isEmpty {
+                    ShellBridge.shared.confirmUploadConflict(overwrite: false)
+                }
+            }
+        )
+    }
+
     var body: some View {
         GeometryReader { proxy in
             NavigationStack(path: $shell.path) {
@@ -224,6 +238,23 @@ struct AppShell: View {
                 Button("取消", role: .cancel) { ShellBridge.shared.dismissFileAction() }
             } message: {
                 Text(shell.fileActionSubtitle)
+            }
+            // 覆盖确认：同名文件上传前询问是否覆盖原文件。
+            .confirmationDialog(
+                shell.uploadConflictName.isEmpty
+                    ? "文件已存在"
+                    : "已存在同名文件「\(shell.uploadConflictName)」",
+                isPresented: uploadConflictPresented,
+                titleVisibility: .visible
+            ) {
+                Button("覆盖上传") {
+                    ShellBridge.shared.confirmUploadConflict(overwrite: true)
+                }
+                Button("取消", role: .cancel) {
+                    ShellBridge.shared.confirmUploadConflict(overwrite: false)
+                }
+            } message: {
+                Text("是否覆盖原文件？")
             }
         }
     }

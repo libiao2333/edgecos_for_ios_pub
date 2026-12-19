@@ -756,31 +756,73 @@ private val SHA256_K = intArrayOf(
 
 private fun Int.rotateRight(bits: Int): Int = (this ushr bits) or (this shl (32 - bits))
 
-/** 计算 SHA-256 的小写十六进制串（与 Android `Sha256Calculator` 的 hex 输出一致）。 */
-fun sha256Hex(input: ByteArray): String {
-    val bitLength = input.size.toLong() * 8
-    val padLength = (56 - (input.size + 1) % 64 + 64) % 64
-    val message = ByteArray(input.size + 1 + padLength + 8)
-    input.copyInto(message)
-    message[input.size] = 0x80.toByte()
-    for (i in 0 until 8) {
-        message[message.size - 1 - i] = ((bitLength ushr (8 * i)) and 0xFF).toByte()
-    }
-
-    val hash = intArrayOf(
+/**
+ * 增量 SHA-256：可分批喂入数据，最后输出十六进制摘要。
+ *
+ * 位运算 / 初始向量 / K 表与原有一次性实现完全一致，保证 `sha256Hex(bytes)` 输出不变。
+ */
+class Sha256Digest {
+    private val hash = intArrayOf(
         0x6a09e667, 0xbb67ae85.toInt(), 0x3c6ef372, 0xa54ff53a.toInt(),
         0x510e527f, 0x9b05688c.toInt(), 0x1f83d9ab, 0x5be0cd19,
     )
-    val w = IntArray(64)
+    private val w = IntArray(64)
+    private val buffer = ByteArray(64)
+    private var bufferUsed = 0
+    private var totalLength = 0L
 
-    var offset = 0
-    while (offset < message.size) {
+    fun update(data: ByteArray) = update(data, 0, data.size)
+
+    fun update(data: ByteArray, offset: Int, length: Int) {
+        var pos = offset
+        var remaining = length
+        totalLength += length
+        while (remaining > 0) {
+            if (bufferUsed == 0 && remaining >= 64) {
+                processBlock(data, pos)
+                pos += 64
+                remaining -= 64
+            } else {
+                val take = minOf(64 - bufferUsed, remaining)
+                data.copyInto(buffer, bufferUsed, pos, pos + take)
+                bufferUsed += take
+                pos += take
+                remaining -= take
+                if (bufferUsed == 64) {
+                    processBlock(buffer, 0)
+                    bufferUsed = 0
+                }
+            }
+        }
+    }
+
+    /** 结束并输出小写十六进制摘要。 */
+    fun digestHex(): String {
+        val bitLength = totalLength * 8
+        val padLength = (56 - (bufferUsed + 1) % 64 + 64) % 64
+        val message = ByteArray(bufferUsed + 1 + padLength + 8)
+        buffer.copyInto(message, 0, 0, bufferUsed)
+        message[bufferUsed] = 0x80.toByte()
+        for (i in 0 until 8) {
+            message[message.size - 1 - i] = ((bitLength ushr (8 * i)) and 0xFF).toByte()
+        }
+        var offset = 0
+        while (offset < message.size) {
+            processBlock(message, offset)
+            offset += 64
+        }
+        return hash.joinToString("") { value ->
+            ((value.toLong() and 0xFFFFFFFFL) or 0x100000000L).toString(16).substring(1)
+        }
+    }
+
+    private fun processBlock(block: ByteArray, offset: Int) {
         for (i in 0 until 16) {
             val j = offset + i * 4
-            w[i] = ((message[j].toInt() and 0xFF) shl 24) or
-                ((message[j + 1].toInt() and 0xFF) shl 16) or
-                ((message[j + 2].toInt() and 0xFF) shl 8) or
-                (message[j + 3].toInt() and 0xFF)
+            w[i] = ((block[j].toInt() and 0xFF) shl 24) or
+                ((block[j + 1].toInt() and 0xFF) shl 16) or
+                ((block[j + 2].toInt() and 0xFF) shl 8) or
+                (block[j + 3].toInt() and 0xFF)
         }
         for (i in 16 until 64) {
             val s0 = w[i - 15].rotateRight(7) xor w[i - 15].rotateRight(18) xor (w[i - 15] ushr 3)
@@ -822,24 +864,52 @@ fun sha256Hex(input: ByteArray): String {
         hash[5] += f
         hash[6] += g
         hash[7] += h
-        offset += 64
-    }
-
-    return hash.joinToString("") { value ->
-        ((value.toLong() and 0xFFFFFFFFL) or 0x100000000L).toString(16).substring(1)
     }
 }
+
+/** 计算 SHA-256 的小写十六进制串（与 Android `Sha256Calculator` 的 hex 输出一致）。 */
+fun sha256Hex(input: ByteArray): String {
+    val digest = Sha256Digest()
+    digest.update(input)
+    return digest.digestHex()
+}
+
+/** 流式 SHA-256：按 64KB 分块从 [readChunk] 读取，避免整文件读入内存。 */
+suspend fun sha256HexStream(size: Long, readChunk: suspend (offset: Long, maxLength: Int) -> ByteArray?): String {
+    val digest = Sha256Digest()
+    var offset = 0L
+    while (true) {
+        val chunk = readChunk(offset, SHA256_STREAM_CHUNK_SIZE) ?: break
+        if (chunk.isEmpty()) break
+        digest.update(chunk)
+        offset += chunk.size
+    }
+    return digest.digestHex()
+}
+
+private const val SHA256_STREAM_CHUNK_SIZE = 64 * 1024
 
 // ==================== 平台桥接 ====================
 
 /** 打开外部链接（下载直链 / 协议网页）。 */
 expect fun openExternalUrl(url: String)
 
-/** 用户通过系统文件选择器选中的待上传文件（内容已整体读入内存）。 */
-class PickedFile(val name: String, val bytes: ByteArray)
+/**
+ * 用户通过系统文件选择器选中的待上传文件。
+ *
+ * 内容按偏移流式读取，不整体驻留内存；几百 MB 的文件也不会 OOM。
+ */
+class PickedFile(
+    val name: String,
+    val size: Long,
+    /** 从 [offset] 读取最多 [maxLength] 字节；读到 EOF 返回 null。 */
+    val readChunk: suspend (offset: Long, maxLength: Int) -> ByteArray?,
+    /** 释放底层文件句柄等资源；无资源时为空实现。 */
+    val cleanup: () -> Unit = {},
+)
 
-/** 打开系统文件选择器；用户取消时返回 null。 */
-expect suspend fun pickFileForUpload(): PickedFile?
+/** 打开系统文件选择器（多选）；用户取消 / 失败时返回空列表。 */
+expect suspend fun pickFilesForUpload(): List<PickedFile>
 
 /**
  * 加载系统符号图标（iOS 为 SF Symbols），返回位图；平台不支持时返回 null。

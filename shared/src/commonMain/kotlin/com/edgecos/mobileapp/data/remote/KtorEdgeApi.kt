@@ -18,6 +18,12 @@ import com.edgecos.mobileapp.shared.dto.LoginRequest
 import com.edgecos.mobileapp.shared.dto.LoginResponse
 import com.edgecos.mobileapp.shared.dto.MkdirRequest
 import com.edgecos.mobileapp.shared.dto.MoveRequest
+import com.edgecos.mobileapp.shared.dto.MultipartAbortRequest
+import com.edgecos.mobileapp.shared.dto.MultipartCompleteRequest
+import com.edgecos.mobileapp.shared.dto.MultipartInitRequest
+import com.edgecos.mobileapp.shared.dto.MultipartInitResponse
+import com.edgecos.mobileapp.shared.dto.MultipartUrlsRequest
+import com.edgecos.mobileapp.shared.dto.MultipartUrlsResponse
 import com.edgecos.mobileapp.shared.dto.MyPlanResponse
 import com.edgecos.mobileapp.shared.dto.OAuthQrStatusResponse
 import com.edgecos.mobileapp.shared.dto.OAuthSessionRequest
@@ -69,9 +75,11 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
+import io.ktor.http.content.OutgoingContent
 import io.ktor.http.contentType
 import io.ktor.http.encodeURLParameter
 import io.ktor.http.isSuccess
+import io.ktor.utils.io.ByteWriteChannel
 import io.ktor.utils.io.readAvailable
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonObject
@@ -196,6 +204,85 @@ class KtorEdgeApi internal constructor(
                 onProgress(sent, contentLength ?: bytes.size.toLong())
             }
         }.ensureSuccess("upload")
+    }
+
+    /**
+     * 与 [uploadRaw] 相同，但读取响应头 `ETag` 返回（分片上传收集 OSS ETag 使用）。
+     *
+     * @return 响应头 ETag；缺失时返回 null
+     */
+    suspend fun uploadRawWithEtag(
+        putUrl: String,
+        bytes: ByteArray,
+        contentType: String = "application/octet-stream",
+        onProgress: (sent: Long, total: Long) -> Unit = { _, _ -> },
+    ): String? {
+        val response = client.put(putUrl) {
+            setBody(bytes)
+            contentType(ContentType.parse(contentType))
+            onUpload { sent, contentLength ->
+                onProgress(sent, contentLength ?: bytes.size.toLong())
+            }
+        }.ensureSuccess("upload")
+        return response.headers[HttpHeaders.ETag]
+    }
+
+    /**
+     * 流式直传：按 64KB 分块从 [readChunk] 读取并写入请求体，不把整文件读进内存。
+     *
+     * 目标地址是外部 OSS 预签名 PUT 地址，HttpCookies 不会把登录 Cookie 带过去。
+     *
+     * @param size 文件总字节数（用于 Content-Length 与进度兜底）
+     * @param onProgress 已发送字节 / 总字节
+     * @return 响应头 ETag；缺失时返回 null
+     */
+    suspend fun uploadStream(
+        putUrl: String,
+        size: Long,
+        contentType: String = "application/octet-stream",
+        onProgress: (sent: Long, total: Long) -> Unit = { _, _ -> },
+        readChunk: suspend (offset: Long, maxLength: Int) -> ByteArray?,
+    ): String? {
+        val content = object : OutgoingContent.WriteChannelContent() {
+            override val contentLength: Long? = size
+            override val contentType: ContentType? = ContentType.parse(contentType)
+
+            override suspend fun writeTo(channel: ByteWriteChannel) {
+                var offset = 0L
+                while (true) {
+                    val chunk = readChunk(offset, UPLOAD_STREAM_CHUNK_SIZE) ?: break
+                    if (chunk.isEmpty()) break
+                    channel.writeFully(chunk, 0, chunk.size)
+                    channel.flush()
+                    offset += chunk.size
+                }
+            }
+        }
+        val response = client.put(putUrl) {
+            setBody(content)
+            onUpload { sent, total -> onProgress(sent, total ?: size) }
+        }.ensureSuccess("upload")
+        return response.headers[HttpHeaders.ETag]
+    }
+
+    // ==================== §4.5–4.8 分片上传（>100MB） ====================
+
+    /** §4.5 分片上传初始化；秒传命中时响应带 `instant`，否则带 `uploadId / key`。 */
+    suspend fun multipartInit(body: MultipartInitRequest): MultipartInitResponse =
+        postJson("upload/multipart/init") { setBody(body) }.decode()
+
+    /** §4.6 批量获取分片 PUT 地址。 */
+    suspend fun multipartUrls(body: MultipartUrlsRequest): MultipartUrlsResponse =
+        postJson("upload/multipart/urls") { setBody(body) }.decode()
+
+    /** §4.7 通知后端合并分片；响应体为任意 JSON，这里不做固定解码。 */
+    suspend fun multipartComplete(body: MultipartCompleteRequest) {
+        postJson("upload/multipart/complete") { setBody(body) }
+    }
+
+    /** §4.8 取消分片上传，清理 OSS 上已传分片。 */
+    suspend fun multipartAbort(body: MultipartAbortRequest) {
+        postJson("upload/multipart/abort") { setBody(body) }
     }
 
     /**
@@ -533,3 +620,6 @@ private fun JsonObject.stringOrNull(key: String): String? =
 
 /** 下载分块大小：64 KB，兼顾内存占用与吞吐。 */
 private const val DOWNLOAD_CHUNK_SIZE = 64 * 1024
+
+/** 流式上传分块大小：64 KB，与下载分块对齐。 */
+private const val UPLOAD_STREAM_CHUNK_SIZE = 64 * 1024
