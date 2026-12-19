@@ -63,6 +63,8 @@ data class ShellState(
     val purchaseTitle: String,
     /** 支付面板副标题。 */
     val purchaseSubtitle: String,
+    /** 覆盖确认弹窗的文件名（空串表示无弹窗）。 */
+    val uploadConflictName: String,
     /** 预览线路偏好文案（设置页展示与切换）。 */
     val previewLine: String,
     /** 下载线路偏好文案（与预览线路是两个独立设置）。 */
@@ -232,6 +234,11 @@ object ShellBridge {
     /** 关闭支付方式选择。 */
     fun dismissPurchase() {
         store.purchaseTarget = null
+    }
+
+    /** 覆盖确认弹窗回调：确认是否覆盖原文件。 */
+    fun confirmUploadConflict(overwrite: Boolean) {
+        store.confirmUploadConflict(overwrite)
     }
 
     /** 设置页：切换外观模式（light / dark / system）。 */
@@ -584,6 +591,7 @@ object ShellBridge {
             hasPurchaseTarget = plan != null,
             purchaseTitle = plan?.let { "购买 ${it.name}" }.orEmpty(),
             purchaseSubtitle = purchaseSubtitle,
+            uploadConflictName = store.uploadConflictName.orEmpty(),
             previewLine = store.previewLinePreference,
             downloadLine = store.downloadLinePreference,
             showsNativeWelcome = store.user == null && tab == 0 && store.route == Route.Main &&
