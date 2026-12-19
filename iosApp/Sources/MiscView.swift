@@ -402,6 +402,7 @@ struct MiscView: View {
                 infoRow("Bundle ID", Bundle.main.bundleIdentifier ?? "-")
                 infoRow("冷启动次数", "\(diagnosticLaunchCount)")
                 infoRow("会话缓存", sessionCacheState)
+                infoRow("上次恢复", shell.restoreStatus.isEmpty ? "-" : shell.restoreStatus)
             }
         }
         .listStyle(.insetGrouped)

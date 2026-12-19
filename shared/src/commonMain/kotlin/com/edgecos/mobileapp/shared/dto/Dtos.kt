@@ -19,8 +19,8 @@ data class LoginResponse(
 data class UserDto(
     @Serializable(with = FlexibleLongSerializer::class)
     val id: Long,
-    val username: String,
-    val role: String,
+    val username: String = "",
+    val role: String = "user",
     val email: String? = null,
     val qqNumber: String? = null,
     val qqOpenId: String? = null,

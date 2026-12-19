@@ -61,6 +61,8 @@ data class ShellState(
     val showsNativeWelcome: Boolean,
     /** 冷启动正在恢复登录态，此刻不要显示欢迎页。 */
     val isRestoringSession: Boolean,
+    /** 冷启动恢复登录态的最近一次结果（诊断用）。 */
+    val restoreStatus: String,
     /**
      * 列表数据的版本号。
      *
@@ -552,6 +554,7 @@ object ShellBridge {
             showsNativeWelcome = store.user == null && tab == 0 && store.route == Route.Main &&
                 !store.isRestoringSession,
             isRestoringSession = store.isRestoringSession,
+            restoreStatus = store.restoreStatus,
             dataRevision = revisionOf(),
         )
     }

@@ -28,6 +28,8 @@ final class ShellModel: ObservableObject {
     @Published var downloadLine: String = "每次询问"
     @Published var showsNativeWelcome: Bool = false
     @Published var isRestoringSession: Bool = false
+    /// 冷启动恢复登录态的最近一次结果（设置 → 关于 → 诊断）。
+    @Published var restoreStatus: String = ""
     /// 列表数据版本号：Kotlin 侧任何数据变化都会让它变号，页面据此重新拉 JSON。
     @Published var dataRevision: Int = 0
 
@@ -71,6 +73,7 @@ final class ShellModel: ObservableObject {
         downloadLine = state.downloadLine
         showsNativeWelcome = state.showsNativeWelcome
         isRestoringSession = state.isRestoringSession
+        restoreStatus = state.restoreStatus
         dataRevision = Int(state.dataRevision)
 
         // 导航以 Kotlin 的 routeStack 为准，这里只跟着它的深浅对齐 path。

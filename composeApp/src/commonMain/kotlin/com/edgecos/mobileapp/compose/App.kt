@@ -124,6 +124,8 @@ class AppStore(private val scope: CoroutineScope) {
 
     /** 冷启动正在用保存的 Cookie 恢复登录态（此时先别显示欢迎页）。 */
     var isRestoringSession by mutableStateOf(false)
+    /** 冷启动恢复登录态的最近一次结果，仅用于「设置 → 关于 → 诊断」定位登录问题。 */
+    var restoreStatus by mutableStateOf("尚未触发恢复")
         private set
 
     // ---------- 导航 ----------
@@ -280,27 +282,44 @@ class AppStore(private val scope: CoroutineScope) {
      * —— 这正是「用着好好的，某天打开就要求重新登录」的来源。
      */
     fun restoreSession() {
-        if (!com.edgecos.mobileapp.data.remote.SessionCookie.restore()) return
+        if (!com.edgecos.mobileapp.data.remote.SessionCookie.restore()) {
+            restoreStatus = "无缓存 Cookie，跳过恢复"
+            return
+        }
         isRestoringSession = true
+        restoreStatus = "恢复中…"
         scope.launch {
             try {
                 // 弱网冷启动时 user/profile 可能直接超时或 5xx：那不是会话失效，
                 // 重试两次再放弃，Cookie 始终留在磁盘上；只有真正 401 才清。
                 var attempt = 0
+                var lastError: Throwable? = null
                 while (user == null) {
                     try {
                         user = api.getUserProfile().user
+                        lastError = null
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Throwable) {
+                        lastError = e
                         if (e is EdgeError.AuthExpired) {
                             com.edgecos.mobileapp.data.remote.SessionCookie.clear()
+                            restoreStatus = "服务端判定会话失效(401)，已清缓存"
                             break
                         }
                         if (attempt >= 2) break
                         attempt++
                         delay(800L)
                     }
+                }
+                val sent = com.edgecos.mobileapp.data.remote.PersistentCookieStorage.lastSentCount
+                val names = com.edgecos.mobileapp.data.remote.PersistentCookieStorage.cookieNames()
+                if (user != null) {
+                    restoreStatus = "恢复成功（带出 $sent 个 Cookie: $names）"
+                } else if (lastError != null) {
+                    restoreStatus = "恢复失败（带出 $sent/$names）: " + describeError(lastError).take(160)
+                } else {
+                    restoreStatus = "恢复失败（带出 $sent/$names）：未知原因"
                 }
             } finally {
                 isRestoringSession = false

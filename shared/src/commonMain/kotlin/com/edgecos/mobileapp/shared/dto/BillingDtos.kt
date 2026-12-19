@@ -32,7 +32,7 @@ data class PlanDto(
 
 @Serializable
 data class MyPlanResponse(
-    val plan: PlanDto,
+    val plan: PlanDto? = null,
     val expireTime: String? = null,
     @Serializable(with = FlexibleStringSerializer::class)
     val quota: String,
@@ -57,8 +57,8 @@ data class MyPlanResponse(
     @Serializable(with = FlexibleStringSerializer::class)
     val totalTrafficRemaining: String,
     @Serializable(with = FlexibleDoubleSerializer::class)
-    val trafficUsagePercent: Double,
-    val trafficStatus: String,      // "healthy" / "warning" / "exhausted"
+    val trafficUsagePercent: Double = 0.0,
+    val trafficStatus: String = "healthy",      // "healthy" / "warning" / "exhausted"
     // packagePolicy 后端返回对象而非字符串，且 UI 未使用，忽略以避免解析失败
 )
 

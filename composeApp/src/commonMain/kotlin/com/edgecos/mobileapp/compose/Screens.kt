@@ -827,7 +827,7 @@ private fun ProfileTab(store: AppStore, showNavBar: Boolean = true) {
 private fun PlanUsage(plan: MyPlanResponse) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(plan.plan.name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Text(plan.plan?.name ?: "未开通套餐", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.weight(1f))
             Text(
                 plan.expireTime?.let { "到期 $it" } ?: "永久",

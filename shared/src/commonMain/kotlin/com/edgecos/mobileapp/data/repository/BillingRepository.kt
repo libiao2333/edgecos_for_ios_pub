@@ -129,7 +129,20 @@ private fun PlanDto.toDomain(): Plan = Plan(
 )
 
 private fun MyPlanResponse.toDomain(): MyPlan = MyPlan(
-    plan = plan.toDomain(),
+    plan = plan?.toDomain() ?: Plan(
+        id = 0L,
+        name = "未开通套餐",
+        quota = 0L,
+        trafficQuota = 0L,
+        price = "0",
+        originalPrice = null,
+        duration = 0L,
+        level = 0L,
+        isTrafficPackage = false,
+        discount = null,
+        contactOnly = false,
+        contactEmail = null,
+    ),
     expireTime = expireTime,
     quota = quota.toLongOrNull() ?: 0L,
     used = used.toLongOrNull() ?: 0L,

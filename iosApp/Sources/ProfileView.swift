@@ -173,11 +173,14 @@ struct ProfileView: View {
 
     /// 存储用量优先取套餐信息，拿不到就退回首页配额（两者是同一份用户配额）。
     private var storageUsed: String? {
-        payload?.me?.used ?? homeQuota?.quota?.used
+        // 未开通套餐时 Kotlin 侧把 null 归一成空串，空串要走首页配额兜底
+        if let used = payload?.me?.used, !used.isEmpty { return used }
+        return homeQuota?.quota?.used
     }
 
     private var storageTotal: String? {
-        payload?.me?.quota ?? homeQuota?.quota?.quota
+        if let total = payload?.me?.quota, !total.isEmpty { return total }
+        return homeQuota?.quota?.quota
     }
 
     private func progress(_ used: String, _ total: String) -> Double {

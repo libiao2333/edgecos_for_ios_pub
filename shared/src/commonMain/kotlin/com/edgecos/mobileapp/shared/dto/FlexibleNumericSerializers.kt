@@ -28,32 +28,42 @@ import kotlinx.serialization.json.JsonPrimitive
  * - 序列化仍然输出原类型，不影响请求体。
  */
 private fun JsonElement.flexibleText(): String = when (this) {
-    is JsonNull -> throw SerializationException("期望非空 string/number，实际为 null")
+    // 后端在「未开通 / 无记录」时会把本应是数值或字符串的字段直接给 null：
+    // 这里收敛成空串，具体数值类型再按各自规则落到 0，避免整条响应解码失败。
+    is JsonNull -> ""
     is JsonPrimitive -> content
     else -> throw SerializationException("期望 string/number，实际为 $this")
 }
 
 private fun JsonElement.flexibleLong(): Long =
-    flexibleText().toLongOrNull()
-        ?: throw SerializationException("期望 long，实际为 $this")
+    if (this is JsonNull) 0L
+    else flexibleText().toLongOrNull() ?: throw SerializationException("期望 long，实际为 $this")
 
 private fun JsonElement.flexibleInt(): Int =
-    flexibleText().toIntOrNull()
-        ?: throw SerializationException("期望 int，实际为 $this")
+    if (this is JsonNull) 0
+    else flexibleText().toIntOrNull() ?: throw SerializationException("期望 int，实际为 $this")
 
 private fun JsonElement.flexibleDouble(): Double =
-    flexibleText().toDoubleOrNull()
-        ?: throw SerializationException("期望 double，实际为 $this")
+    if (this is JsonNull) 0.0
+    else flexibleText().toDoubleOrNull() ?: throw SerializationException("期望 double，实际为 $this")
 
 private fun Decoder.jsonElement(): JsonElement =
     (this as? JsonDecoder)?.decodeJsonElement()
         ?: throw SerializationException("Flexible 序列化器仅支持 JSON")
 
-/** 接受 JSON string 或 number，统一解码为 String。 */
+/**
+ * 接受 JSON string 或 number，统一解码为 String。
+ *
+ * 服务端在「未开通套餐」等状态下会把本应是字符串的数值字段直接返回 `null`
+ * （例如 `/my-plan` 的 `quota`），这里把 null 收敛成空串，避免整个响应解码失败。
+ */
 object FlexibleStringSerializer : KSerializer<String> {
     override val descriptor = PrimitiveSerialDescriptor("FlexibleString", PrimitiveKind.STRING)
 
-    override fun deserialize(decoder: Decoder): String = decoder.jsonElement().flexibleText()
+    override fun deserialize(decoder: Decoder): String {
+        val element = decoder.jsonElement()
+        return if (element is JsonNull) "" else element.flexibleText()
+    }
 
     override fun serialize(encoder: Encoder, value: String) = encoder.encodeString(value)
 }

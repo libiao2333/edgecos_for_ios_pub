@@ -39,9 +39,23 @@ internal object PersistentCookieStorage : CookiesStorage {
     private var host: String = DEFAULT_HOST
     private var loaded = false
 
+    /** 诊断用：最近一次 [get] 实际交出去的 Cookie 数量（0 = 请求没带上会话）。 */
+    var lastSentCount: Int = 0
+        private set
+
+    /** 诊断用：当前内存里的 Cookie 名字，逗号拼接。 */
+    fun cookieNames(): String {
+        ensureLoaded()
+        return pairs.keys.joinToString(",")
+    }
+
     override suspend fun get(requestUrl: Url): List<Cookie> = mutex.withLock {
         ensureLoaded()
-        if (!requestUrl.host.equals(host, ignoreCase = true)) return@withLock emptyList()
+        if (!requestUrl.host.equals(host, ignoreCase = true)) {
+            lastSentCount = 0
+            return@withLock emptyList()
+        }
+        lastSentCount = pairs.size
         pairs.map { (name, value) ->
             Cookie(
                 name = name,
