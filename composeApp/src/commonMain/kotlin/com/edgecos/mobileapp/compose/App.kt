@@ -26,6 +26,7 @@ import com.edgecos.mobileapp.shared.dto.UploadCompleteRequest
 import com.edgecos.mobileapp.shared.dto.UploadInstantCompleteRequest
 import com.edgecos.mobileapp.shared.dto.UserDto
 import com.edgecos.mobileapp.shared.dto.WorkOrderDto
+import com.edgecos.mobileapp.shared.dto.WorkOrderReplyRequest
 import com.edgecos.mobileapp.shared.dto.WorkOrderSubmitRequest
 import com.edgecos.mobileapp.domain.error.EdgeError
 import kotlinx.coroutines.CancellationException
@@ -701,6 +702,26 @@ class AppStore(private val scope: CoroutineScope) {
             try {
                 api.submitWorkOrder(WorkOrderSubmitRequest(title = title, content = content, category = category))
                 actionMessage = "工单已提交"
+                loadWorkOrders()
+            } catch (e: Throwable) {
+                actionMessage = describeError(e)
+            }
+        }
+    }
+
+    /**
+     * 回复工单。
+     *
+     * 回复成功后重新拉一次列表：详情页与列表里的「N 条回复」都靠 dataRevision 刷新，
+     * 不需要单独维护回复缓存。
+     */
+    fun replyWorkOrder(id: Long, content: String) {
+        val text = content.trim()
+        if (text.isEmpty()) return
+        scope.launch {
+            try {
+                api.replyWorkOrder(id, WorkOrderReplyRequest(content = text))
+                actionMessage = "回复已发送"
                 loadWorkOrders()
             } catch (e: Throwable) {
                 actionMessage = describeError(e)

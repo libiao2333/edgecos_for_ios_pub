@@ -186,6 +186,15 @@ object ShellBridge {
         store.workOrderSubmitShown = false
     }
 
+    /**
+     * 原生工单详情页回复。
+     *
+     * 注意方法名不要以 `new` 开头：Kotlin/Native 会把它当 ObjC 的 init 家族，Swift 侧不可见。
+     */
+    fun replyWorkOrder(id: Long, content: String) {
+        store.replyWorkOrder(id, content)
+    }
+
     /** 原生支付方式选择：alipay / wxpay。 */
     fun purchase(kind: String) {
         val plan = store.purchaseTarget ?: return

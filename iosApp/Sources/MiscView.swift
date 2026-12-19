@@ -16,6 +16,8 @@ struct MiscView: View {
     @State private var preview: PreviewPayload?
     /// 正在查看的公告（非空时弹出完整正文）
     @State private var announcementDetail: AnnouncementsPayload.Item?
+    /// 正在查看的工单（非空时弹出详情 + 回复）
+    @State private var workOrderDetail: WorkOrdersPayload.Item?
 
     struct AnnouncementsPayload: Decodable {
         let items: [Item]
@@ -45,7 +47,12 @@ struct MiscView: View {
             let createdAt: String
             let workOrderReplies: [Reply]?
 
-            struct Reply: Decodable {}
+            struct Reply: Decodable, Identifiable {
+                let id: Int64
+                let content: String
+                let isAdminReply: Bool
+                let createdAt: String
+            }
 
             enum CodingKeys: String, CodingKey {
                 case id, title, content, category, status, createdAt
@@ -174,32 +181,45 @@ struct MiscView: View {
             } else {
                 Section {
                     ForEach(workOrders?.items ?? []) { item in
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack {
-                                Text(item.title)
-                                    .font(.system(size: 15, weight: .semibold))
-                                Spacer()
-                                Text(workOrderStatusLabel(item.status))
-                                    .font(.system(size: 12, weight: .semibold))
-                                    .foregroundColor(Color(red: 255 / 255, green: 149 / 255, blue: 0))
+                        Button {
+                            workOrderDetail = item
+                        } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack {
+                                    Text(item.title)
+                                        .font(.system(size: 15, weight: .semibold))
+                                        .foregroundColor(.primary)
+                                    Spacer()
+                                    Text(workOrderStatusLabel(item.status))
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .foregroundColor(workOrderStatusColor(item.status))
+                                }
+                                Text(workOrderCategoryLabel(item.category))
+                                    .font(.system(size: 11))
+                                    .foregroundColor(Color(UIColor.tertiaryLabel))
+                                Text(item.content)
+                                    .font(.system(size: 13))
+                                    .foregroundColor(.secondary)
+                                    .lineLimit(2)
+                                Text(NativeFormatter.time(item.createdAt))
+                                    .font(.system(size: 11))
+                                    .foregroundColor(Color(UIColor.tertiaryLabel))
+                                if let replies = item.workOrderReplies, !replies.isEmpty {
+                                    Text("共 \(replies.count) 条回复")
+                                        .font(.system(size: 12))
+                                        .foregroundColor(ShellColors.accent)
+                                }
                             }
-                            Text(workOrderCategoryLabel(item.category))
-                                .font(.system(size: 11))
-                                .foregroundColor(Color(UIColor.tertiaryLabel))
-                            Text(item.content)
-                                .font(.system(size: 13))
-                                .foregroundColor(.secondary)
-                                .lineLimit(2)
-                            Text(NativeFormatter.time(item.createdAt))
-                                .font(.system(size: 11))
-                                .foregroundColor(Color(UIColor.tertiaryLabel))
-                            if let replies = item.workOrderReplies, !replies.isEmpty {
-                                Text("共 \(replies.count) 条回复")
-                                    .font(.system(size: 12))
-                                    .foregroundColor(ShellColors.accent)
+                            .padding(.vertical, 2)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                            .overlay(alignment: .trailing) {
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundColor(Color(UIColor.tertiaryLabel))
                             }
                         }
-                        .padding(.vertical, 2)
+                        .buttonStyle(.plain)
                     }
                 }
             }
@@ -208,6 +228,21 @@ struct MiscView: View {
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
         .refreshable { ShellBridge.shared.refreshWorkOrders() }
+        .sheet(item: $workOrderDetail) { item in
+            // 每次都从最新的列表里取：回复发出后列表会刷新，sheet 内容跟着更新
+            let latest = (workOrders?.items ?? []).first { $0.id == item.id } ?? item
+            WorkOrderDetailSheet(
+                title: latest.title,
+                meta: "\(workOrderCategoryLabel(latest.category)) · \(NativeFormatter.time(latest.createdAt))",
+                statusText: workOrderStatusLabel(latest.status),
+                content: latest.content,
+                replies: latest.workOrderReplies ?? [],
+                isDark: shell.isDark,
+                onSend: { text in
+                    ShellBridge.shared.replyWorkOrder(id: latest.id, content: text)
+                }
+            )
+        }
     }
 
     // MARK: - 分享管理
@@ -460,10 +495,19 @@ struct MiscView: View {
 
     private func workOrderStatusLabel(_ raw: String) -> String {
         switch raw {
-        case "open": return "处理中"
+        case "replied": return "已回复"
+        case "open", "processing": return "处理中"
         case "closed": return "已关闭"
         case "pending": return "待处理"
         default: return raw
+        }
+    }
+
+    private func workOrderStatusColor(_ raw: String) -> Color {
+        switch raw {
+        case "replied": return ShellColors.accent
+        case "closed": return .secondary
+        default: return ShellColors.orange
         }
     }
 
@@ -531,6 +575,134 @@ struct MiscView: View {
             Section {
                 Text(message).font(.system(size: 13)).foregroundColor(.red)
             }
+        }
+    }
+}
+
+/// 工单详情 + 回复。
+///
+/// 系统 sheet：正文、回复气泡、底部输入条。回复走后端 `workorder/{id}/reply`，
+/// 发送后由 Kotlin 侧重拉列表、`dataRevision` 变化带来新气泡（这里额外做一次本地乐观显示，
+/// 免得网络慢时输入框清空了却看不到自己的话）。
+private struct WorkOrderDetailSheet: View {
+    let title: String
+    let meta: String
+    let statusText: String
+    let content: String
+    let replies: [MiscView.WorkOrdersPayload.Item.Reply]
+    let isDark: Bool
+    let onSend: (String) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var draft: String = ""
+    @State private var optimistic: [String] = []
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(alignment: .firstTextBaseline) {
+                                Text(title)
+                                    .font(.system(size: 18, weight: .bold))
+                                Spacer()
+                                Text(statusText)
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundColor(ShellColors.accent)
+                            }
+                            Text(meta)
+                                .font(.system(size: 12))
+                                .foregroundColor(.secondary)
+                        }
+
+                        Text(content)
+                            .font(.system(size: 15))
+                            .lineSpacing(3)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(12)
+                            .background(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .fill(Color(uiColor: .secondarySystemBackground))
+                            )
+
+                        if !replies.isEmpty || !optimistic.isEmpty {
+                            Text("回复")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundColor(.secondary)
+                        }
+
+                        ForEach(replies) { reply in
+                            bubble(text: reply.content, isAdmin: reply.isAdminReply)
+                        }
+                        ForEach(Array(optimistic.enumerated()), id: \.offset) { _, text in
+                            bubble(text: text, isAdmin: false)
+                        }
+                    }
+                    .padding(20)
+                }
+
+                Divider()
+
+                HStack(spacing: 10) {
+                    TextField("回复工单…", text: $draft, axis: .vertical)
+                        .lineLimit(1...4)
+                        .textInputAutocapitalization(.never)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(
+                            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                .fill(Color(uiColor: .secondarySystemBackground))
+                        )
+
+                    Button("发送") {
+                        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !text.isEmpty else { return }
+                        onSend(text)
+                        optimistic.append(text)
+                        draft = ""
+                    }
+                    .font(.system(size: 16, weight: .semibold))
+                    .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+            }
+            .navigationTitle("工单详情")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { dismiss() }
+                }
+            }
+        }
+        .preferredColorScheme(isDark ? .dark : .light)
+    }
+
+    private func bubble(text: String, isAdmin: Bool) -> some View {
+        HStack {
+            if !isAdmin { Spacer(minLength: 40) }
+            VStack(alignment: .leading, spacing: 4) {
+                if isAdmin {
+                    Text("官方")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundColor(.secondary)
+                }
+                Text(text)
+                    .font(.system(size: 14))
+                    .foregroundColor(isAdmin ? ShellColors.label(isDark) : .white)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .background(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(
+                        isAdmin
+                            ? Color(uiColor: .secondarySystemBackground)
+                            : ShellColors.accent
+                    )
+            )
+            if isAdmin { Spacer(minLength: 40) }
         }
     }
 }
