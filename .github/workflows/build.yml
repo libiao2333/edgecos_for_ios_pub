@@ -5,6 +5,43 @@ on:
   pull_request:
 
 jobs:
+  # 纯 JVM 侧跑 :shared 的 commonTest（DTO 序列化 / 弹性数字字段），
+  # 不需要 macOS / Xcode，放在 ubuntu-latest 上与 iOS 两个 job 并行执行。
+  # 覆盖测试类：
+  #   - shared/src/commonTest/kotlin/com/edgecos/mobileapp/shared/dto/DtoSerializationTest.kt
+  #   - shared/src/commonTest/kotlin/com/edgecos/mobileapp/shared/dto/FlexibleNumericDtoTest.kt
+  shared-test:
+    name: Shared CommonTest
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      # gradle.properties 里的 org.gradle.java.home 指向本机 Windows 的 JBR 路径，
+      # CI 上不存在该路径，先移除再用 setup-java 提供的 JDK。
+      # 注意：ubuntu 的 sed -i 不需要 '' 备份后缀（那是 macOS/BSD 语法）。
+      - name: Remove local-only Gradle Java home
+        run: sed -i -e '/^org\.gradle\.java\.home=/d' gradle.properties
+
+      - name: Make Gradle wrapper executable
+        run: chmod +x gradlew
+
+      # --configure-on-demand 只配置 :shared 及其依赖（:domain），
+      # 不把 :app / :data / :composeApp 等 Android/iOS 模块拉进配置阶段。
+      # runner 自带 Android SDK（ANDROID_HOME / ANDROID_SDK_ROOT 已设置），
+      # 供 :shared 上的 AGP KMP library 插件完成配置。
+      - name: Run shared JVM common tests
+        run: ./gradlew :shared:jvmTest --configure-on-demand --stacktrace
+
   ios-simulator:
     name: iOS Simulator Build
     runs-on: macos-latest
@@ -133,6 +170,29 @@ jobs:
           xcrun simctl launch "$UDID" com.edgecos.mobileapp -openRoute about
           sleep 6
           xcrun simctl io "$UDID" screenshot iosApp/screenshots/about.png
+
+          # 注册页：当前走 ComposePageView，下一轮会接原生 RegisterView；
+          # 这里先验证 -openRoute register 能直达注册入口。
+          xcrun simctl terminate "$UDID" com.edgecos.mobileapp || true
+          xcrun simctl launch "$UDID" com.edgecos.mobileapp -openRoute register
+          sleep 6
+          xcrun simctl io "$UDID" screenshot iosApp/screenshots/register.png
+
+          # 登录页：纯截图，顺带验证登录页上的注册入口（跳转由用户手势触发，这里不模拟点击）。
+          xcrun simctl terminate "$UDID" com.edgecos.mobileapp || true
+          xcrun simctl launch "$UDID" com.edgecos.mobileapp -openRoute login
+          sleep 6
+          xcrun simctl io "$UDID" screenshot iosApp/screenshots/login.png
+
+          # 工单页：游客模式下数据为空/报错态，主要验证页面能正常打开、不闪退。
+          xcrun simctl terminate "$UDID" com.edgecos.mobileapp || true
+          xcrun simctl launch "$UDID" com.edgecos.mobileapp -openRoute work-order
+          sleep 6
+          xcrun simctl io "$UDID" screenshot iosApp/screenshots/work-order.png
+
+          # 占位说明：files / transfer / profile 等 Tab 必须有真实账号会话才能展示数据，
+          # 本仓库 CI 不硬编码任何真实凭据，也不加开发者测试后门 / 假登录。
+          # 若后续在仓库 secrets 中配置了测试账号，可在此扩展登录态截图步骤。
 
       - name: Upload simulator screenshot
         uses: actions/upload-artifact@v4
