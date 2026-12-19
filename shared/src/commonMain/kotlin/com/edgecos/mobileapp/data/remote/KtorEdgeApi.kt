@@ -88,8 +88,8 @@ import kotlinx.serialization.json.jsonPrimitive
  *   留待后续下载工作包）；
  * - 非 2xx 响应按 Android `ResponseInterceptor` 的规则映射为 [EdgeError]，由 `runCatchingEdge`
  *   收敛后交给 Repository / UI；
- * - Cookie 由 [io.ktor.client.plugins.cookies.HttpCookies] 在内存中维护（httpOnly JWT），
- *   持久化见 `NetworkClient.kt` 的 TODO。
+ * - Cookie（httpOnly JWT）由 [io.ktor.client.plugins.cookies.HttpCookies] 维护，存储层是
+ *   [PersistentCookieStorage]，登录 / 续期都会落盘，冷启动由它带回登录态。
  *
  * @param baseUrl 后端 API 根地址，统一补全尾部 `/` 后拼接相对路径（默认值与 Android `BASE_URL`
  *   一致：`https://user.edgecos.com/api/`）。
@@ -126,26 +126,8 @@ class KtorEdgeApi internal constructor(
     override suspend fun register(body: RegisterRequest): LoginResponse =
         postJson("register") { setBody(body) }.decode()
 
-    override suspend fun login(body: LoginRequest): LoginResponse {
-        val response = postJson("login") { setBody(body) }
-        rememberSessionCookie(response)
-        return response.decode()
-    }
-
-    /**
-     * 把服务端下发的 Set-Cookie 落盘，供下次冷启动恢复登录态。
-     *
-     * 只取 `name=value` 部分拼成请求头；有效期仍由服务端 Cookie 控制。
-     */
-    private fun rememberSessionCookie(response: HttpResponse) {
-        val pairs = response.headers.getAll(HttpHeaders.SetCookie)
-            .orEmpty()
-            .mapNotNull { it.substringBefore(';').takeIf { part -> part.isNotBlank() } }
-        if (pairs.isEmpty()) return
-        SessionCookie.remember(pairs.joinToString("; "))
-        // 本进程后续请求交给 Ktor 的 HttpCookies，避免出现两份 Cookie 头
-        SessionCookie.dropInProcess()
-    }
+    override suspend fun login(body: LoginRequest): LoginResponse =
+        postJson("login") { setBody(body) }.decode()
 
     // ==================== §2.11 Captcha 预检 ====================
 

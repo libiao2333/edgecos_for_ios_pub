@@ -12,45 +12,22 @@ internal expect object SessionCookieStore {
 }
 
 /**
- * 跨进程恢复登录态。
+ * 冷启动恢复登录态的入口。
  *
- * 后端用 httpOnly JWT Cookie 维持会话，Cookie 过期时间由服务端决定；
- * 这里只负责「把上次进程结束时那份 Cookie 重新塞回请求头」，
- * 真正是否还有效由第一次 `user/profile` 请求的返回结果决定。
+ * 真正的 Cookie 读写由 [PersistentCookieStorage] 作为 Ktor `HttpCookies` 的存储层完成，
+ * 这里只保留「存过没有 / 清掉」两个动作。
  */
 object SessionCookie {
 
-    private var cached: String? = null
-
     /**
-     * 读取本地保存的 Cookie；返回 true 表示已经挂到后续请求上。
+     * 本地是否存着一份 Cookie。
      *
-     * 注意：同一进程内再登录时会把这份缓存清掉，改用 Ktor 内存里的 Cookie，
-     * 避免请求里出现两份 Cookie 头。
+     * 返回 true 只代表「值得发一次 `user/profile` 去验证」，是否真的还有效由服务端决定。
      */
-    fun restore(): Boolean {
-        val saved = SessionCookieStore.load()
-        if (saved.isNullOrBlank()) return false
-        cached = saved
-        return true
-    }
+    fun restore(): Boolean = PersistentCookieStorage.hasSaved()
 
-    /** 当前应该附加到请求上的 Cookie，登录成功后会变成 null。 */
-    internal fun header(): String? = cached
-
-    /** 登录成功后调用：本进程改由 Ktor 的 HttpCookies 管理。 */
-    internal fun dropInProcess() {
-        cached = null
-    }
-
-    /** 把服务端下发的 Set-Cookie 存起来，供下次启动恢复。 */
-    internal fun remember(raw: String) {
-        SessionCookieStore.save(raw)
-    }
-
-    /** 退出登录 / 会话失效。 */
+    /** 退出登录 / 服务端确认会话失效。 */
     fun clear() {
-        cached = null
-        SessionCookieStore.clear()
+        PersistentCookieStorage.clear()
     }
 }

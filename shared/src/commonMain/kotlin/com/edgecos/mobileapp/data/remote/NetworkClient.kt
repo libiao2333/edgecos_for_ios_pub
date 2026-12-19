@@ -3,9 +3,6 @@ package com.edgecos.mobileapp.data.remote
 import io.ktor.client.HttpClient
 import io.ktor.client.HttpClientConfig
 import io.ktor.client.engine.HttpClientEngineConfig
-import io.ktor.client.plugins.defaultRequest
-import io.ktor.client.request.header
-import io.ktor.http.HttpHeaders
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.cookies.HttpCookies
 import io.ktor.client.plugins.logging.LogLevel
@@ -30,13 +27,16 @@ internal val EdgeJson = Json {
  * 为 Ktor [HttpClient] 安装 EdgeCOS 共享默认插件：
  *
  * - [ContentNegotiation]：请求/响应体按 [EdgeJson] 做 JSON 编解码；
- * - [HttpCookies]：自动携带后端下发的 httpOnly JWT Cookie；
+ * - [HttpCookies]：自动携带后端下发的 httpOnly JWT Cookie，并交给
+ *   [PersistentCookieStorage] 落盘（冷启动恢复登录态靠它）；
  * - [Logging]：仅 INFO 级别（方法/URL/状态码），不打印请求体与敏感头。
  *
- * TODO(WP-cookie)：Cookie 持久化尚未实现。当前使用 Ktor 默认的内存 CookieStorage，
- * 进程重启后登录态丢失。后续由独立工作包引入 multiplatform-settings + SecureStorage
- * 作为 [HttpCookies] 的 `CookiesStorage`；Android 侧继续复用现有 EncryptedCookieJar，
- * 这里不引入任何新的存储依赖。
+ * Cookie 持久化：存储层换成 [PersistentCookieStorage]，读写都走各平台的
+ * [SessionCookieStore]（iOS = NSUserDefaults），因此
+ * - 登录成功、服务端续期/轮换 Cookie 时都会立刻落盘；
+ * - 冷启动时 Cookie 已经躺在存储里，`HttpCookies` 会正常带上，不需要（也不能）手动塞请求头
+ *   —— 手动塞的头会被 `HttpCookies` 用存储内容覆盖掉。
+ * Android 主链路仍走 Retrofit + EncryptedCookieJar，这里不引入新的存储依赖。
  *
  * 注意：这里**不开启** `expectSuccess`。非 2xx 响应由 [KtorEdgeApi] 统一读取响应体并映射为
  * `com.edgecos.mobileapp.domain.error.EdgeError`，与 Android `ResponseInterceptor` 语义保持一致。
@@ -45,10 +45,8 @@ internal fun <T : HttpClientEngineConfig> HttpClientConfig<T>.installEdgeDefault
     install(ContentNegotiation) {
         json(EdgeJson)
     }
-    install(HttpCookies)
-    defaultRequest {
-        // 冷启动恢复的会话 Cookie（登录成功后这里会是 null，改由 HttpCookies 管理）
-        SessionCookie.header()?.let { header(HttpHeaders.Cookie, it) }
+    install(HttpCookies) {
+        storage = PersistentCookieStorage
     }
     install(Logging) {
         level = LogLevel.INFO

@@ -27,6 +27,8 @@ import com.edgecos.mobileapp.shared.dto.UploadInstantCompleteRequest
 import com.edgecos.mobileapp.shared.dto.UserDto
 import com.edgecos.mobileapp.shared.dto.WorkOrderDto
 import com.edgecos.mobileapp.shared.dto.WorkOrderSubmitRequest
+import com.edgecos.mobileapp.domain.error.EdgeError
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -268,8 +270,12 @@ class AppStore(private val scope: CoroutineScope) {
     /**
      * 冷启动恢复登录态。
      *
-     * 后端用 httpOnly Cookie 维持会话，这里把上次保存的 Cookie 挂回请求头，
-     * 再用 `user/profile` 验证一次：成功就直接进已登录状态，失败就静默清掉。
+     * 后端用 httpOnly Cookie 维持会话，Cookie 已由 `PersistentCookieStorage` 从磁盘读回，
+     * 这里用 `user/profile` 验证一次：成功就直接进已登录状态。
+     *
+     * 只有服务端明确判定「会话失效」（[EdgeError.AuthExpired]，401 + AUTH_*）才清掉本地 Cookie；
+     * 断网、超时、5xx、解析失败都必须保留，否则一次弱网冷启动就会把登录态永久销毁
+     * —— 这正是「用着好好的，某天打开就要求重新登录」的来源。
      */
     fun restoreSession() {
         if (!com.edgecos.mobileapp.data.remote.SessionCookie.restore()) return
@@ -277,13 +283,20 @@ class AppStore(private val scope: CoroutineScope) {
         scope.launch {
             try {
                 user = api.getUserProfile().user
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                if (e is EdgeError.AuthExpired) {
+                    com.edgecos.mobileapp.data.remote.SessionCookie.clear()
+                }
+            } finally {
+                isRestoringSession = false
+            }
+            // 首屏数据拉取失败只影响内容，不影响登录态
+            if (user != null) {
                 loadHome()
                 loadFiles("/")
                 loadMyPlan()
-            } catch (e: Throwable) {
-                com.edgecos.mobileapp.data.remote.SessionCookie.clear()
-            } finally {
-                isRestoringSession = false
             }
         }
     }
