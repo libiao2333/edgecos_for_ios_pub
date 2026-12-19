@@ -1,12 +1,15 @@
 package com.edgecos.mobileapp.compose
 
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
 import com.edgecos.mobileapp.shared.dto.FileNodeDto
 import com.edgecos.mobileapp.shared.snapshot.SnapshotCodec
 import com.edgecos.mobileapp.shared.snapshot.TransferItemSnapshot
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
@@ -107,7 +110,20 @@ object ShellBridge {
         listener(current())
         job?.cancel()
         job = scope.launch {
-            snapshotFlow { current() }.collect { listener(it) }
+            // 移除常驻 Compose 宿主后，没有 Recomposer 驱动全局快照帧，mutableState 的写入
+            // 不会自动派发 apply 通知，snapshotFlow 将永远收不到后续状态。这里定时泵一次
+            // sendApplyNotifications()（约 30fps），保证 Kotlin 侧任何状态变更都能推给 Swift。
+            val ticker = launch {
+                while (isActive) {
+                    Snapshot.sendApplyNotifications()
+                    delay(32)
+                }
+            }
+            try {
+                snapshotFlow { current() }.collect { listener(it) }
+            } finally {
+                ticker.cancel()
+            }
         }
     }
 
