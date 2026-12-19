@@ -154,7 +154,6 @@ struct MiscView: View {
             errorSection(announcements?.error)
         }
         .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
         .refreshable { ShellBridge.shared.refreshAnnouncements() }
         .sheet(item: $announcementDetail) { item in
             AnnouncementDetailSheet(
@@ -226,7 +225,6 @@ struct MiscView: View {
             errorSection(workOrders?.error)
         }
         .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
         .refreshable { ShellBridge.shared.refreshWorkOrders() }
         .sheet(item: $workOrderDetail) { item in
             // 每次都从最新的列表里取：回复发出后列表会刷新，sheet 内容跟着更新
@@ -292,7 +290,6 @@ struct MiscView: View {
             errorSection(shares?.error)
         }
         .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
         .refreshable { ShellBridge.shared.refreshShares() }
     }
 
@@ -331,7 +328,6 @@ struct MiscView: View {
             }
         }
         .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
     }
 
     // MARK: - 关于 / 致谢 / 协议
@@ -396,9 +392,37 @@ struct MiscView: View {
                     navRow("访问官网", systemImage: "safari")
                 }
             }
+
+            // 诊断：定位「重启后要重新登录」到底是哪一种情况 ——
+            // Bundle ID 变了（换签名把包名改成 TEAMID.edgecos，容器跟着换，NSUserDefaults 归零），
+            // 还是 Cookie 根本没写进磁盘（会话缓存 = 未保存）。
+            Section("诊断") {
+                infoRow("版本", appVersion)
+                infoRow("构建号", appBuild)
+                infoRow("Bundle ID", Bundle.main.bundleIdentifier ?? "-")
+                infoRow("冷启动次数", "\(diagnosticLaunchCount)")
+                infoRow("会话缓存", sessionCacheState)
+            }
         }
         .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
+    }
+
+    private var appVersion: String {
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "-"
+    }
+
+    private var appBuild: String {
+        (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? "-"
+    }
+
+    private var diagnosticLaunchCount: Int {
+        UserDefaults.standard.integer(forKey: "edgecos.diagnostic.launchCount")
+    }
+
+    /// Kotlin 侧把 JWT 存在同一个 NSUserDefaults 的 `edgecos.session.cookie` 里。
+    private var sessionCacheState: String {
+        let raw = UserDefaults.standard.string(forKey: "edgecos.session.cookie") ?? ""
+        return raw.isEmpty ? "未保存（重启必掉登录）" : "已保存 \(raw.count) 字节"
     }
 
     private var openSourcePage: some View {
@@ -416,7 +440,6 @@ struct MiscView: View {
             }
         }
         .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
     }
 
     private var legalPage: some View {

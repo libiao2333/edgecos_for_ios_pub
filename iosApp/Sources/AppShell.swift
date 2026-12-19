@@ -237,45 +237,13 @@ struct AppShell: View {
             ComposeHostView(isDark: shell.isDark)
                 .ignoresSafeArea()
 
-            // 未登录的首页：欢迎页整体用原生组件绘制（应用图标 + 系统按钮）。
-            if shell.showsNativeWelcome {
-                NativeWelcomeView(isDark: shell.isDark)
-                    .ignoresSafeArea(edges: .bottom)
-            }
-
-            // 冷启动用 Cookie 恢复登录态时先转个圈，避免闪一下欢迎页
-            if shell.isRestoringSession {
-                ProgressView()
-                    .controlSize(.large)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-
-            // 原生页面层：首页 / 文件 / 我的 三页由 SwiftUI 绘制，
-            // Compose 那一层在这三个 Tab 上只留一个空 Box。
-            // 顶部让出大标题（文件页还有面包屑），底部让出悬浮胶囊，物理上不遮挡。
-            if shell.isMainRoute && shell.isLoggedIn && !shell.isRestoringSession {
-                // 底部导航改回系统 TabView + .tabItem：
-                // 条子、毛玻璃、选中态、图标文字排布、点击热区全部由 UIKit 画
-                // （iOS 26 上就是系统自带的液态玻璃浮动条），不再自绘胶囊，
-                // 也就没有「加号压着胶囊边」这种层级 bug。
-                // 代价：系统 TabBar 不支持左右滑动切页（这是原生行为）。
-                TabView(selection: tabSelection) {
-                    tabPage(HomeView(shell: shell), topExtra: 0)
-                        .tabItem { Label("首页", systemImage: "house.fill") }
-                        .tag(0)
-                    // 文件页多一条面包屑，单独让出 32pt
-                    tabPage(FilesView(shell: shell), topExtra: 32)
-                        .tabItem { Label("文件", systemImage: "folder.fill") }
-                        .tag(1)
-                    tabPage(TransferView(shell: shell), topExtra: 0)
-                        .tabItem { Label("传输", systemImage: "arrow.up.arrow.down") }
-                        .tag(2)
-                    tabPage(ProfileView(shell: shell), topExtra: 0)
-                        .tabItem { Label("我的", systemImage: "person.crop.circle.fill") }
-                        .tag(3)
-                }
-                .tint(ShellColors.accent)
-            }
+            // 原生页面层：首页 / 文件 / 传输 / 我的 四页由 SwiftUI 绘制，
+            // Compose 那一层在这四个 Tab 上只留一个空 Box。
+            //
+            // 底部导航常驻（未登录也画）：条子、毛玻璃、选中态、图标文字排布、点击热区
+            // 全部由 UIKit 画（iOS 26 上就是系统自带的液态玻璃浮动条），不用自绘。
+            // 代价：系统 TabBar 不支持左右滑动切页（这是原生行为）。
+            tabContainer
 
             if shell.isMainRoute {
                 header
@@ -287,17 +255,118 @@ struct AppShell: View {
         } message: {
             Text("登录后即可使用该功能")
         }
+        // 退出登录后回到首页 Tab（游客态只允许停在欢迎页）
+        .onChange(of: shell.isLoggedIn) { loggedIn in
+            if !loggedIn && shell.selectedTab != 0 {
+                ShellBridge.shared.selectTab(index: 0)
+            }
+        }
     }
 
-    /// 给每个 Tab 页补上顶部高度。
+    // MARK: - 底部导航（系统 TabView）
+
+    /// 系统 TabView，永远在：未登录时首页 Tab 里显示欢迎页，底部玻璃条同样存在。
+    ///
+    /// iOS 26 起底部条自带「配件」（bottom accessory），Apple Music / Podcasts 那种
+    /// 浮在 tab bar 上方的控件就是它；文件页的「上传 / 新建」加号挂在这里，
+    /// 不再挤在大标题右侧。26.1 起配件可以按 Tab 开关，只在文件页出现。
+    @ViewBuilder
+    private var tabContainer: some View {
+        if #available(iOS 26.1, *) {
+            tabView.tabViewBottomAccessory(isEnabled: showsAddAccessory) { addAccessory }
+        } else if #available(iOS 26.0, *) {
+            tabView.tabViewBottomAccessory { addAccessory }
+        } else {
+            // iOS 16–25 没有底部配件：加号留在文件页大标题右侧
+            tabView
+        }
+    }
+
+    private var showsAddAccessory: Bool {
+        shell.isLoggedIn && shell.selectedTab == 1 && !shell.isRestoringSession
+    }
+
+    /// 老系统（无底部配件）时的兜底：标题右侧的加号菜单。
+    private var addMenuInHeader: AnyView? {
+        guard showsAddAccessory else { return nil }
+        if #available(iOS 26.0, *) { return nil }
+        return AnyView(
+            NativeAddMenu(
+                onUpload: { ShellBridge.shared.pickAndUpload() },
+                onCreateFolder: { showsFolderAlert = true }
+            )
+        )
+    }
+
+    @ViewBuilder
+    private var addAccessory: some View {
+        if showsAddAccessory {
+            Menu {
+                Button {
+                    ShellBridge.shared.pickAndUpload()
+                } label: {
+                    Label("上传文件", systemImage: "arrow.up.doc")
+                }
+                Button {
+                    showsFolderAlert = true
+                } label: {
+                    Label("新建文件夹", systemImage: "folder.badge.plus")
+                }
+            } label: {
+                Label("上传 / 新建", systemImage: "plus.circle.fill")
+                    .font(.system(size: 15, weight: .semibold))
+                    .frame(maxWidth: .infinity)
+            }
+        }
+    }
+
+    private var tabView: some View {
+        TabView(selection: tabSelection) {
+            tabPage(homeTab, topExtra: 0)
+                .tabItem { Label("首页", systemImage: "house.fill") }
+                .tag(0)
+            // 文件页多一条面包屑，单独让出 32pt
+            tabPage(FilesView(shell: shell), topExtra: 32)
+                .tabItem { Label("文件", systemImage: "folder.fill") }
+                .tag(1)
+            tabPage(TransferView(shell: shell), topExtra: 0)
+                .tabItem { Label("传输", systemImage: "arrow.up.arrow.down") }
+                .tag(2)
+            tabPage(ProfileView(shell: shell), topExtra: 0)
+                .tabItem { Label("我的", systemImage: "person.crop.circle.fill") }
+                .tag(3)
+        }
+        .tint(ShellColors.accent)
+    }
+
+    /// 首页 Tab：恢复会话时转圈，未登录给欢迎页（游客模式），登录后是首页。
+    @ViewBuilder
+    private var homeTab: some View {
+        if shell.isRestoringSession {
+            ProgressView()
+                .controlSize(.large)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if shell.isLoggedIn {
+            HomeView(shell: shell)
+        } else {
+            NativeWelcomeView(isDark: shell.isDark)
+        }
+    }
+
+    /// 给每个 Tab 页补上顶部高度，并补回页面底色。
     ///
     /// 用页面内部的 safeAreaInset（不是外层 padding）：滚动视图的 frame 仍然铺满全屏，
     /// 内容会从自定义大标题底下穿过去，玻璃才有东西可以透。
     /// 底部不再做任何预留 —— 系统 TabBar 自己占安全区。
+    ///
+    /// 底色必须补：TabView 在 iOS 26 会给每一页铺一层不透明底，把最外层的分组灰底盖掉，
+    /// 列表卡片就成了「白卡浮在白底上」，看起来像「列表样式全掉了」。
     private func tabPage<Content: View>(_ content: Content, topExtra: CGFloat) -> some View {
-        content.safeAreaInset(edge: .top, spacing: 0) {
-            Color.clear.frame(height: 54 + topExtra)
-        }
+        content
+            .safeAreaInset(edge: .top, spacing: 0) {
+                Color.clear.frame(height: 54 + topExtra)
+            }
+            .background(ShellColors.background(shell.isDark))
     }
 
     /// 分页 TabView 的选择绑定：滑动与点 TabBar 都走这里，登录校验也在这里拦。
@@ -323,15 +392,9 @@ struct AppShell: View {
             breadcrumb: shell.breadcrumb,
             canGoUp: shell.canGoUp,
             trailingTitle: shell.selectedTab == 2 && shell.hasFinishedTransfers ? "清除已完成" : nil,
-            // 加号从底部 FAB 挪到大标题右侧（系统 Menu），和「文件」App 一致
-            trailingMenu: shell.selectedTab == 1 && shell.isLoggedIn
-                ? AnyView(
-                    NativeAddMenu(
-                        onUpload: { ShellBridge.shared.pickAndUpload() },
-                        onCreateFolder: { showsFolderAlert = true }
-                    )
-                )
-                : nil,
+            // 加号已挪到系统 TabBar 的底部配件里（iOS 26+）；
+            // 只有 iOS 16–25 没有配件 API 时才回退到大标题右侧的 Menu。
+            trailingMenu: addMenuInHeader,
             onBack: { ShellBridge.shared.goUp() },
             onTrailing: { ShellBridge.shared.clearFinished() }
         )
@@ -520,7 +583,6 @@ struct NativeSettingsView: View {
                 }
             }
             .listStyle(.insetGrouped)
-            .scrollContentBackground(.hidden)
         }
     }
 
@@ -759,7 +821,6 @@ struct NativeLoginView: View {
                 .font(.footnote)
             }
         }
-        .scrollContentBackground(.hidden)
         .background(ShellColors.background(shell.isDark))
     }
 }

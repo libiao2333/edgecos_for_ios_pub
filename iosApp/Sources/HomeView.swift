@@ -87,7 +87,6 @@ struct HomeView: View {
             }
         }
         .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
         .refreshable {
             ShellBridge.shared.refreshHome()
         }

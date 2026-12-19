@@ -144,7 +144,6 @@ struct BillingView: View {
             errorSection(planPayload?.error)
         }
         .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
         .refreshable { ShellBridge.shared.refreshPlans() }
     }
 
@@ -209,7 +208,6 @@ struct BillingView: View {
             }
         }
         .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
         .refreshable { ShellBridge.shared.refreshOrders() }
     }
 
@@ -253,7 +251,6 @@ struct BillingView: View {
             errorSection(orderPayload?.error)
         }
         .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
         .refreshable { ShellBridge.shared.refreshOrders() }
     }
 

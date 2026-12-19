@@ -89,7 +89,6 @@ struct FilesView: View {
 
         }
         .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
         .refreshable {
             ShellBridge.shared.refreshFileList()
         }
@@ -111,9 +110,10 @@ struct FilesView: View {
 
     private func row(_ file: BridgeFile) -> some View {
         HStack(spacing: 12) {
+            // 与「文件」App 一致：图标偏大、左侧固定列宽，两行文字紧贴
             Image(systemName: NativeFormatter.symbol(for: file.basename, isDirectory: file.isDirectory))
-                .font(.system(size: 20))
-                .frame(width: 28)
+                .font(.system(size: 22))
+                .frame(width: 30)
                 .foregroundColor(file.isDirectory ? ShellColors.accent : .secondary)
 
             VStack(alignment: .leading, spacing: 2) {
@@ -147,7 +147,7 @@ struct FilesView: View {
                     .foregroundColor(Color(UIColor.tertiaryLabel))
             }
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, 4)
     }
 
     /// `ContentUnavailableView` 是 iOS 17 API，deploymentTarget 是 16，这里手写。
@@ -157,7 +157,7 @@ struct FilesView: View {
                 .font(.system(size: 36))
                 .foregroundColor(Color(UIColor.tertiaryLabel))
             Text("当前目录为空").font(.system(size: 15, weight: .medium))
-            Text("点击右下角 + 上传文件或新建文件夹")
+            Text("点击下方「上传 / 新建」上传文件或新建文件夹")
                 .font(.system(size: 13))
                 .foregroundColor(.secondary)
         }

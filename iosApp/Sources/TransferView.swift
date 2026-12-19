@@ -111,8 +111,7 @@ struct TransferView: View {
                         .padding(.vertical, 8)
                 }
             }
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
+            .listStyle(.insetGrouped)
             .refreshable { ShellBridge.shared.refreshTransfers() }
         }
     }

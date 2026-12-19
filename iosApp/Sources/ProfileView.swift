@@ -149,7 +149,6 @@ struct ProfileView: View {
             }
         }
         .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
         .refreshable {
             ShellBridge.shared.refreshPlans()
         }

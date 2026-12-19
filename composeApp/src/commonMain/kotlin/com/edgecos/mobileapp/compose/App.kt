@@ -31,6 +31,7 @@ import com.edgecos.mobileapp.shared.dto.WorkOrderSubmitRequest
 import com.edgecos.mobileapp.domain.error.EdgeError
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** 与 Android `RootNav` 的次级路由一一对应。 */
@@ -283,12 +284,23 @@ class AppStore(private val scope: CoroutineScope) {
         isRestoringSession = true
         scope.launch {
             try {
-                user = api.getUserProfile().user
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Throwable) {
-                if (e is EdgeError.AuthExpired) {
-                    com.edgecos.mobileapp.data.remote.SessionCookie.clear()
+                // 弱网冷启动时 user/profile 可能直接超时或 5xx：那不是会话失效，
+                // 重试两次再放弃，Cookie 始终留在磁盘上；只有真正 401 才清。
+                var attempt = 0
+                while (user == null) {
+                    try {
+                        user = api.getUserProfile().user
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Throwable) {
+                        if (e is EdgeError.AuthExpired) {
+                            com.edgecos.mobileapp.data.remote.SessionCookie.clear()
+                            break
+                        }
+                        if (attempt >= 2) break
+                        attempt++
+                        delay(800L)
+                    }
                 }
             } finally {
                 isRestoringSession = false
