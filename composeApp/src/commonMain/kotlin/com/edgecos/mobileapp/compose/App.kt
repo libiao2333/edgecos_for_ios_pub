@@ -312,14 +312,13 @@ class AppStore(private val scope: CoroutineScope) {
                         delay(800L)
                     }
                 }
-                val sent = com.edgecos.mobileapp.data.remote.PersistentCookieStorage.lastSentCount
-                val names = com.edgecos.mobileapp.data.remote.PersistentCookieStorage.cookieNames()
+                val cookieInfo = com.edgecos.mobileapp.data.remote.SessionCookie.diagnostic()
                 if (user != null) {
-                    restoreStatus = "恢复成功（带出 $sent 个 Cookie: $names）"
+                    restoreStatus = "恢复成功（$cookieInfo）"
                 } else if (lastError != null) {
-                    restoreStatus = "恢复失败（带出 $sent/$names）: " + describeError(lastError).take(160)
+                    restoreStatus = "恢复失败（$cookieInfo）: " + describeError(lastError).take(160)
                 } else {
-                    restoreStatus = "恢复失败（带出 $sent/$names）：未知原因"
+                    restoreStatus = "恢复失败（$cookieInfo）：未知原因"
                 }
             } finally {
                 isRestoringSession = false

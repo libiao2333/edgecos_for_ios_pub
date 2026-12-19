@@ -30,4 +30,11 @@ object SessionCookie {
     fun clear() {
         PersistentCookieStorage.clear()
     }
+
+    /** 诊断用：最近一次请求实际带出的 Cookie 数量与名字，供「关于 → 诊断」定位登录问题。 */
+    fun diagnostic(): String {
+        val sent = PersistentCookieStorage.lastSentCount
+        val names = PersistentCookieStorage.cookieNames()
+        return "带出 $sent 个（${names.ifEmpty { "无" }}）"
+    }
 }
