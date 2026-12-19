@@ -773,10 +773,12 @@ class AppStore(private val scope: CoroutineScope) {
         uploadConflictName = name
         val decision = CompletableDeferred<Boolean>()
         uploadConflictDecision = decision
-        val result = decision.await()
-        uploadConflictName = null
-        uploadConflictDecision = null
-        return result
+        return try {
+            decision.await()
+        } finally {
+            uploadConflictName = null
+            uploadConflictDecision = null
+        }
     }
 
     /** SwiftUI 弹窗回调：确认是否覆盖原文件。 */

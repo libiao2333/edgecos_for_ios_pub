@@ -243,14 +243,17 @@ class KtorEdgeApi internal constructor(
         onProgress: (sent: Long, total: Long) -> Unit = { _, _ -> },
         readChunk: (offset: Long, maxLength: Int) -> ByteArray?,
     ): String? {
+        val parsedContentType = ContentType.parse(contentType)
+        val streamSize = size
+        val chunkReader = readChunk
         val content = object : OutgoingContent.WriteChannelContent() {
-            override val contentLength: Long? = size
-            override val contentType: ContentType? = ContentType.parse(contentType)
+            override val contentLength: Long? = streamSize
+            override val contentType: ContentType? = parsedContentType
 
             override suspend fun writeTo(channel: ByteWriteChannel) {
                 var offset = 0L
                 while (true) {
-                    val chunk = readChunk(offset, UPLOAD_STREAM_CHUNK_SIZE) ?: break
+                    val chunk = chunkReader(offset, UPLOAD_STREAM_CHUNK_SIZE) ?: break
                     if (chunk.isEmpty()) break
                     channel.writeFully(chunk, 0, chunk.size)
                     channel.flush()

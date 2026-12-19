@@ -185,7 +185,7 @@ jobs:
           sleep 6
           xcrun simctl io "$UDID" screenshot iosApp/screenshots/about.png
 
-          # 注册页：当前走 ComposePageView，下一轮会接原生 RegisterView；
+          # 注册页：原生 SwiftUI RegisterView（邮箱验证码 + 倒计时）；
           # 这里先验证 -openRoute register 能直达注册入口。
           xcrun simctl terminate "$UDID" com.edgecos.mobileapp || true
           xcrun simctl launch "$UDID" com.edgecos.mobileapp -openRoute register
