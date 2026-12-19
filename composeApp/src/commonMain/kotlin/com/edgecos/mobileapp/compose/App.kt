@@ -46,7 +46,7 @@ import kotlinx.coroutines.launch
 private const val MULTIPART_THRESHOLD = 100L * 1024 * 1024
 
 /** 分片大小：8MB。 */
-private const val MULTIPART_PART_SIZE = 8 * 1024 * 1024
+private const val MULTIPART_PART_SIZE = 8L * 1024 * 1024
 
 /** 单次取分片地址的批次上限。 */
 private const val MULTIPART_URL_BATCH = 100
