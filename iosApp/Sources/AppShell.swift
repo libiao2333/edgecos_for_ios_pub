@@ -282,13 +282,13 @@ struct AppShell: View {
                 // 自带跟手位移与回弹，比自己在 List 上挂 DragGesture 可靠
                 // （List 内部是 UIScrollView，外层手势基本抢不到横向拖动）。
                 TabView(selection: tabSelection) {
-                    page(HomeView(shell: shell)).tag(0)
-                    page(FilesView(shell: shell)).tag(1)
-                    page(TransferView(shell: shell)).tag(2)
-                    page(ProfileView(shell: shell)).tag(3)
+                    page(HomeView(shell: shell), topExtra: 0, insets: insets).tag(0)
+                    // 文件页多一条面包屑，单独让出 32pt；按页固定，滑动过程中不会跟着变高变矮
+                    page(FilesView(shell: shell), topExtra: 32, insets: insets).tag(1)
+                    page(TransferView(shell: shell), topExtra: 0, insets: insets).tag(2)
+                    page(ProfileView(shell: shell), topExtra: 0, insets: insets).tag(3)
                 }
                 .tabViewStyle(.page(indexDisplayMode: .never))
-                .padding(.bottom, listBottomInset(insets))
             }
 
             if shell.isMainRoute {
@@ -309,14 +309,20 @@ struct AppShell: View {
         }
     }
 
-    /// 给每个 Tab 页补顶部安全区。
-    /// TabView 从安全区顶端开始铺，页面自己用 safeAreaInset 让出 header 高度：
-    /// 首屏内容正好落在 header 下沿，往下滚时内容从 header 底下穿过去，
-    /// 毛玻璃 header 才有"浮在内容之上"的观感（原来在外层加 padding 是硬切一条空白，永远浮不起来）。
-    private func page<Content: View>(_ content: Content) -> some View {
-        content.safeAreaInset(edge: .top, spacing: 0) {
-            Color.clear.frame(height: headerHeight)
-        }
+    /// 给每个 Tab 页补上顶部/底部安全区。
+    ///
+    /// 关键点：不能用外层 `.padding` 去"让开"导航栏和 TabBar —— 那等于把页面物理裁掉一截，
+    /// 内容滚到边界就被切平，导航栏永远浮不起来（这就是之前"层级没生效"的根因）。
+    /// 改成页面内部的 safeAreaInset：滚动视图的 frame 仍然铺满全屏，只是内容初始位置往下推，
+    /// 于是往下滚时内容会从毛玻璃 header 和胶囊 TabBar 底下穿过去，玻璃才有东西可以透。
+    private func page<Content: View>(_ content: Content, topExtra: CGFloat, insets: EdgeInsets) -> some View {
+        content
+            .safeAreaInset(edge: .top, spacing: 0) {
+                Color.clear.frame(height: 54 + topExtra)
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                Color.clear.frame(height: listBottomInset(insets))
+            }
     }
 
     /// 分页 TabView 的选择绑定：滑动与点 TabBar 都走这里，登录校验也在这里拦。
