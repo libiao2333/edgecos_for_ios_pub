@@ -11,6 +11,7 @@ import platform.UIKit.UIApplication
 import platform.UIKit.UIViewController
 import platform.UIKit.UIDocumentPickerDelegateProtocol
 import platform.UIKit.UIDocumentPickerViewController
+import platform.UIKit.UIWindow
 import platform.UIKit.UIWindowScene
 import platform.UIKit.UIImage
 import platform.UIKit.UIImagePNGRepresentation
@@ -40,16 +41,18 @@ private var activePickerDelegate: NSObject? = null
 /**
  * 找到当前最顶层的呈现控制器。
  *
- * 主路径走 `connectedScenes` → `UIWindowScene` → key window 取 rootViewController，
+ * 主路径走 `connectedScenes` → `UIWindowScene` → 取窗口 rootViewController，
  * 再沿 `presentedViewController` 逐层取到最顶层；`keyWindow` 仅作兜底。
  */
 private fun topMostPresenter(): UIViewController? {
     var root: UIViewController? = null
     val scenes = UIApplication.sharedApplication.connectedScenes
-    scenes?.forEach { scene ->
-        val windowScene = scene as? UIWindowScene ?: return@forEach
-        windowScene.windows?.forEach { window ->
-            if (window.isKeyWindow) root = window.rootViewController
+    if (scenes != null) {
+        for (scene in scenes) {
+            val windowScene = scene as? UIWindowScene ?: continue
+            val window = windowScene.windows?.firstNotNullOfOrNull { it as? UIWindow } ?: continue
+            root = window.rootViewController
+            if (root != null) break
         }
     }
     if (root == null) {
@@ -118,14 +121,17 @@ private fun openPickedFile(url: NSURL): PickedFile? {
     val size = end
 
     var closed = false
-    val readChunk: suspend (offset: Long, maxLength: Int) -> ByteArray? = { offset, maxLength ->
-        if (closed) return@suspend null
-        fseek(handle, offset, SEEK_SET)
-        val buffer = ByteArray(maxLength)
-        val read = buffer.usePinned { pinned ->
-            fread(pinned.addressOf(0), 1UL, maxLength.toULong(), handle).toLong()
+    val readChunk: (offset: Long, maxLength: Int) -> ByteArray? = { offset, maxLength ->
+        if (closed) {
+            null
+        } else {
+            fseek(handle, offset, SEEK_SET)
+            val buffer = ByteArray(maxLength)
+            val read = buffer.usePinned { pinned ->
+                fread(pinned.addressOf(0), 1UL, maxLength.toULong(), handle).toLong()
+            }
+            if (read <= 0L) null else buffer.copyOf(read.toInt())
         }
-        if (read <= 0L) null else buffer.copyOf(read.toInt())
     }
     val cleanup: () -> Unit = {
         if (!closed) {

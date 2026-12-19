@@ -21,11 +21,14 @@ actual suspend fun pickFilesForUpload(): List<PickedFile> = withContext(Dispatch
     files.map { file ->
         val bytes = file.readBytes()
         val size = bytes.size.toLong()
-        val readChunk: suspend (offset: Long, maxLength: Int) -> ByteArray? = { offset, maxLength ->
-            if (offset >= size) return@suspend null
-            val start = offset.toInt()
-            val end = minOf(start + maxLength, bytes.size)
-            bytes.copyOfRange(start, end)
+        val readChunk: (offset: Long, maxLength: Int) -> ByteArray? = { offset, maxLength ->
+            if (offset >= size) {
+                null
+            } else {
+                val start = offset.toInt()
+                val end = minOf(start + maxLength, bytes.size)
+                bytes.copyOfRange(start, end)
+            }
         }
         PickedFile(name = file.name, size = size, readChunk = readChunk)
     }

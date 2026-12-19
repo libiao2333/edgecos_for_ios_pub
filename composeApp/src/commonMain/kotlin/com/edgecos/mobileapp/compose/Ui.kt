@@ -875,7 +875,7 @@ fun sha256Hex(input: ByteArray): String {
 }
 
 /** 流式 SHA-256：按 64KB 分块从 [readChunk] 读取，避免整文件读入内存。 */
-suspend fun sha256HexStream(size: Long, readChunk: suspend (offset: Long, maxLength: Int) -> ByteArray?): String {
+suspend fun sha256HexStream(size: Long, readChunk: (offset: Long, maxLength: Int) -> ByteArray?): String {
     val digest = Sha256Digest()
     var offset = 0L
     while (true) {
@@ -903,7 +903,7 @@ class PickedFile(
     val name: String,
     val size: Long,
     /** 从 [offset] 读取最多 [maxLength] 字节；读到 EOF 返回 null。 */
-    val readChunk: suspend (offset: Long, maxLength: Int) -> ByteArray?,
+    val readChunk: (offset: Long, maxLength: Int) -> ByteArray?,
     /** 释放底层文件句柄等资源；无资源时为空实现。 */
     val cleanup: () -> Unit = {},
 )

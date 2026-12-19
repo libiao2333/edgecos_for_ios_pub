@@ -671,8 +671,8 @@ class AppStore(private val scope: CoroutineScope) {
     }
 
     /** 把一个分片从流式来源读满；读不足时按实际长度返回。 */
-    private suspend fun readSlice(
-        readChunk: suspend (offset: Long, maxLength: Int) -> ByteArray?,
+    private fun readSlice(
+        readChunk: (offset: Long, maxLength: Int) -> ByteArray?,
         offset: Long,
         length: Int,
     ): ByteArray {

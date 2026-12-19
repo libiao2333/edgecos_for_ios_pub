@@ -241,7 +241,7 @@ class KtorEdgeApi internal constructor(
         size: Long,
         contentType: String = "application/octet-stream",
         onProgress: (sent: Long, total: Long) -> Unit = { _, _ -> },
-        readChunk: suspend (offset: Long, maxLength: Int) -> ByteArray?,
+        readChunk: (offset: Long, maxLength: Int) -> ByteArray?,
     ): String? {
         val content = object : OutgoingContent.WriteChannelContent() {
             override val contentLength: Long? = size
