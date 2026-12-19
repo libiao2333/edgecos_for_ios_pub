@@ -223,7 +223,8 @@ class KtorEdgeApi internal constructor(
             onUpload { sent, contentLength ->
                 onProgress(sent, contentLength ?: bytes.size.toLong())
             }
-        }.ensureSuccess("upload")
+        }
+        response.ensureSuccess("upload")
         return response.headers[HttpHeaders.ETag]
     }
 
@@ -264,7 +265,8 @@ class KtorEdgeApi internal constructor(
         val response = client.put(putUrl) {
             setBody(content)
             onUpload { sent, total -> onProgress(sent, total ?: size) }
-        }.ensureSuccess("upload")
+        }
+        response.ensureSuccess("upload")
         return response.headers[HttpHeaders.ETag]
     }
 

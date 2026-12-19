@@ -1120,12 +1120,12 @@ class AppStore(private val scope: CoroutineScope) {
 
         private fun loadAppearancePreference(): String {
             val saved = readAppPreference(KEY_APPEARANCE)
-            return if (saved in APPEARANCE_OPTIONS) saved else "light"
+            return if (saved != null && saved in APPEARANCE_OPTIONS) saved else "light"
         }
 
         private fun loadLinePreference(key: String): String {
             val saved = readAppPreference(key)
-            return if (saved in LINE_OPTIONS) saved else "每次询问"
+            return if (saved != null && saved in LINE_OPTIONS) saved else "每次询问"
         }
     }
 }
